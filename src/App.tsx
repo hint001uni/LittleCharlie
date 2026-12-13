@@ -1,8 +1,9 @@
 import { lazy, Suspense, useState } from 'react';
 import { Activity, Clock, Heart, Settings, ShoppingBag } from 'lucide-react';
 import { AppProvider, useApp } from '@/app/AppContext';
-import { getChildAgeInfo } from '@/domain/time';
+import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { TodayTab } from '@/features/today/TodayTab';
+import type { AuState, Sex } from '@/types/models';
 
 // Code-split secondary tabs so 3 AM app startup only downloads and parses TodayTab
 const TrackTab = lazy(() => import('@/features/track/TrackTab').then((m) => ({ default: m.TrackTab })));
@@ -20,6 +21,99 @@ function TabFallback() {
   );
 }
 
+function FirstRunSetup() {
+  const { addChild, cloudAuth, unlockFamilySync } = useApp();
+  const [name, setName] = useState('Charlie');
+  const [dob, setDob] = useState(getLocalDateKey());
+  const [dueDate, setDueDate] = useState('');
+  const [sex, setSex] = useState<Sex>('male');
+  const [auState, setAuState] = useState<AuState>('SA');
+  const [passphrase, setPassphrase] = useState('');
+  const [err, setErr] = useState('');
+
+  return (
+    <div className="min-h-screen flex flex-col justify-center max-w-[480px] mx-auto px-4 py-8 space-y-4 text-[13px]">
+      <div className="text-center space-y-1">
+        <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="LittleCharlie" className="w-16 h-16 rounded-2xl mx-auto shadow" />
+        <h1 className="text-xl font-bold pt-1">Welcome to LittleCharlie</h1>
+        <p style={{ color: 'var(--muted)' }}>Add your child profile below, or unlock cloud sync if your partner already set it up.</p>
+      </div>
+
+      {cloudAuth.configured && !cloudAuth.signedIn && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setErr('');
+            if (!passphrase.trim()) return;
+            const res = await unlockFamilySync(passphrase.trim());
+            if (!res.ok) setErr(res.error ?? 'Could not unlock cloud sync');
+          }}
+          className="surface-card rounded-2xl p-4 space-y-2.5"
+        >
+          <div className="text-[14px] font-semibold">Already Set Up on Another Phone?</div>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+              placeholder="Enter Family Passphrase"
+              className="flex-1 px-3 py-2.5 rounded-xl surface-subtle min-h-[44px]"
+            />
+            <button
+              type="submit"
+              className="btn-press px-4 py-2.5 rounded-xl font-semibold min-h-[44px]"
+              style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
+            >
+              Sync
+            </button>
+          </div>
+          {err && <div style={{ color: 'var(--alert)' }}>{err}</div>}
+        </form>
+      )}
+
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!name.trim() || !dob) return;
+          await addChild({ name: name.trim(), dob, dueDate: dueDate || undefined, sex, auState });
+        }}
+        className="surface-card rounded-2xl p-4 space-y-3"
+      >
+        <div className="text-[14px] font-semibold">Create Child Profile</div>
+        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Child name" className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]" />
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1">
+            <span style={{ color: 'var(--muted)' }}>Date of Birth</span>
+            <input required type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
+          </label>
+          <label className="space-y-1">
+            <span style={{ color: 'var(--muted)' }}>Due Date (optional)</span>
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <select value={sex} onChange={(e) => setSex(e.target.value as Sex)} className="px-3 py-2.5 rounded-xl surface-subtle min-h-[44px]">
+            <option value="male">Boy (WHO/CDC)</option>
+            <option value="female">Girl (WHO/CDC)</option>
+          </select>
+          <select value={auState} onChange={(e) => setAuState(e.target.value as AuState)} className="px-3 py-2.5 rounded-xl surface-subtle min-h-[44px]">
+            {(['SA', 'NSW', 'VIC', 'QLD', 'WA', 'TAS', 'ACT', 'NT'] as AuState[]).map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="submit"
+          className="btn-press w-full py-3 rounded-xl font-semibold text-[14px] min-h-[46px]"
+          style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
+        >
+          Get Started
+        </button>
+      </form>
+    </div>
+  );
+}
+
 function AppShell() {
   const { ready, activeChild, childrenList, setActiveChildId, pendingSyncCount, toast, dismissToast, triggerSync } = useApp();
   const [tab, setTab] = useState<TabId>('today');
@@ -31,6 +125,10 @@ function AppShell() {
         Loading LittleCharlie...
       </div>
     );
+  }
+
+  if (childrenList.length === 0) {
+    return <FirstRunSetup />;
   }
 
   const age = activeChild ? getChildAgeInfo(activeChild) : null;

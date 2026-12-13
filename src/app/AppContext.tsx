@@ -198,7 +198,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      await seedDemoData(false);
+      if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1') {
+        await seedDemoData(false);
+      }
       await reloadAll();
       setReady(true);
     })();

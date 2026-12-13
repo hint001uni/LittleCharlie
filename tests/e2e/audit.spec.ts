@@ -10,7 +10,7 @@ test.beforeAll(() => {
 
 test('captures Dark and Light screenshots and verifies UI-CONTEXT audit metrics', async ({ page }, testInfo) => {
   const device = testInfo.project.name;
-  await page.goto('/');
+  await page.goto('/?demo=1');
   await expect(page.getByRole('button', { name: 'Start Sleep' })).toBeVisible();
 
   const tabs = ['Today', 'Track', 'Health', 'Shop', 'More'];
@@ -55,7 +55,7 @@ test('captures Dark and Light screenshots and verifies UI-CONTEXT audit metrics'
 });
 
 test('end-to-end core flows: timer + undo, offline AU health search, shop restock', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?demo=1');
 
   // Start and stop Sleep timer -> Undo toast
   await page.getByRole('button', { name: 'Start Sleep' }).click();
