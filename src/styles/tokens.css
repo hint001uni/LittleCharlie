@@ -1,14 +1,14 @@
-/* Design tokens from UI-CONTEXT.md (Light: soft baby blue, Dark: 3 AM warm charcoal) */
+/* Design tokens from UI-CONTEXT.md (Light: Powder Nursery baby blue, Dark: 3 AM warm charcoal) */
 :root {
-  --bg: #EFF6FF;
-  --card: #FFFFFF;
-  --card-2: #E0EEFF;
-  --border: #C7DDFB;
-  --text: #0F172A;
-  --muted: #3B5270;
-  --sleep: #2563EB;
-  --sleep-bg: rgba(37, 99, 235, 0.12);
-  --sleep-btn-bg: #2563EB;
+  --bg: #E6F2FA;
+  --card: #FCFEFF;
+  --card-2: #D4E8F6;
+  --border: #BDD8EE;
+  --text: #14283C;
+  --muted: #46627D;
+  --sleep: #2B6CB0;
+  --sleep-bg: rgba(49, 120, 198, 0.13);
+  --sleep-btn-bg: #3178C6;
   --sleep-btn-fg: #FFFFFF;
   --feed: #B45309;
   --feed-bg: rgba(180, 83, 9, 0.11);
@@ -22,7 +22,7 @@
   --warn-bg: rgba(180, 83, 9, 0.10);
   --shop: #0284C7;
   --shop-bg: rgba(2, 132, 199, 0.11);
-  --nav-bg: rgba(244, 249, 255, 0.95);
+  --nav-bg: rgba(235, 245, 252, 0.95);
   --duration-fast: 110ms;
 }
 
