@@ -1,0 +1,54 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+}
+
+.surface-subtle {
+  background-color: var(--card-2);
+  border: 1px solid var(--border);
+}
+
+.btn-press {
+  transition: transform var(--duration-fast) ease, opacity var(--duration-fast) ease;
+}
+
+.btn-press:active {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-press, * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  .btn-press:active {
+    transform: none;
+  }
+}

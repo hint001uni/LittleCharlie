@@ -1,0 +1,53 @@
+/* Design tokens from UI-CONTEXT.md (Light: soft baby blue, Dark: 3 AM warm charcoal) */
+:root {
+  --bg: #EFF6FF;
+  --card: #FFFFFF;
+  --card-2: #E0EEFF;
+  --border: #C7DDFB;
+  --text: #0F172A;
+  --muted: #3B5270;
+  --sleep: #2563EB;
+  --sleep-bg: rgba(37, 99, 235, 0.12);
+  --sleep-btn-bg: #2563EB;
+  --sleep-btn-fg: #FFFFFF;
+  --feed: #B45309;
+  --feed-bg: rgba(180, 83, 9, 0.11);
+  --feed-btn-bg: #B45309;
+  --feed-btn-fg: #FFFFFF;
+  --nappy: #047857;
+  --nappy-bg: rgba(4, 120, 87, 0.11);
+  --alert: #DC2626;
+  --alert-bg: rgba(220, 38, 38, 0.10);
+  --warn: #B45309;
+  --warn-bg: rgba(180, 83, 9, 0.10);
+  --shop: #0284C7;
+  --shop-bg: rgba(2, 132, 199, 0.11);
+  --nav-bg: rgba(244, 249, 255, 0.95);
+  --duration-fast: 110ms;
+}
+
+.dark {
+  --bg: #111318;
+  --card: #1A1E26;
+  --card-2: #232936;
+  --border: #2E3646;
+  --text: #F3F4F6;
+  --muted: #A8B1C2;
+  --sleep: #818CF8;
+  --sleep-bg: rgba(129, 140, 248, 0.16);
+  --sleep-btn-bg: #6366F1;
+  --sleep-btn-fg: #FFFFFF;
+  --feed: #F59E0B;
+  --feed-bg: rgba(245, 158, 11, 0.16);
+  --feed-btn-bg: #F59E0B;
+  --feed-btn-fg: #111318;
+  --nappy: #34D399;
+  --nappy-bg: rgba(52, 211, 153, 0.15);
+  --alert: #F87171;
+  --alert-bg: rgba(248, 113, 113, 0.14);
+  --warn: #FBBF24;
+  --warn-bg: rgba(251, 191, 36, 0.14);
+  --shop: #38BDF8;
+  --shop-bg: rgba(56, 189, 248, 0.15);
+  --nav-bg: rgba(20, 24, 32, 0.94);
+}

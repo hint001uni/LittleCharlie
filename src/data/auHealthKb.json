@@ -1,0 +1,205 @@
+[
+  {
+    "id": "sa-fever-babies",
+    "title": "Fever in babies and children",
+    "source": "SA Health",
+    "url": "https://www.sahealth.sa.gov.au/wps/wcm/connect/public+content/sa+health+internet/conditions/pregnancy/pregnancy",
+    "fetchedDate": "2026-12-13",
+    "tags": ["fever", "temperature", "hot", "panadol", "paracetamol", "ibuprofen", "sick", "unwell", "virus"],
+    "summary": "A fever is a body temperature of 38.0°C or higher. Focus on how your baby looks and behaves rather than just the number, offer extra breastmilk or formula feeds for hydration, and dress baby in a single light layer.",
+    "bullets": [
+      "Avoid cold baths, ice packs, or stripping baby naked to shiver.",
+      "Paracetamol (from 1 month) or ibuprofen (from 3 months) is only needed if baby is uncomfortable or in pain; always dose strictly by current weight.",
+      "Track wet nappies (aim for at least 4 wet nappies in 24 hours) and check skin rashes with the glass tumbler blanching test."
+    ],
+    "whenToSeekHelp": "Seek urgent care if baby is under 3 months with a fever >= 38.0°C, has difficulty breathing, a non-blanching purple/red rash, is unusually drowsy, or refuses feeds. Call Healthdirect on 1800 022 222 or 000 in an emergency."
+  },
+  {
+    "id": "pbb-safe-sleep",
+    "title": "Safe sleeping and wake windows (0 to 12 months)",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["sleep", "nap", "wake window", "safe sleeping", "sids", "cot", "swaddle", "rolling", "bedtime"],
+    "summary": "Always place baby on their back to sleep on a firm, flat mattress in a clear cot with head and face uncovered. Typical 24-hour sleep ranges from 14 to 17h in newborns to 13 to 15h at 4 to 6 months.",
+    "bullets": [
+      "Stop swaddling as soon as baby shows signs of rolling; switch to a safe infant sleeping bag with arms free.",
+      "Share a room (baby in their own safe cot) for at least the first 6 to 12 months.",
+      "Watch early tired signs (staring, jerky movements, rubbing eyes) to catch naps before overtiredness."
+    ],
+    "whenToSeekHelp": "Speak with your CAFHS nurse or GP if baby consistently snores, pauses breathing, or has persistent unsettled sleep affecting feeding and growth."
+  },
+  {
+    "id": "pbb-baby-poop",
+    "title": "Baby poo colours, consistency, and nappies",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["poop", "poo", "stool", "nappy", "colour", "consistency", "runny", "diarrhoea", "constipation", "mustard", "green"],
+    "summary": "Yellow, mustard, green, and soft brown stools are normal variations depending on breastmilk, formula, and starting solids. Breastfed babies may poo several times a day or once every few days once past 6 weeks.",
+    "bullets": [
+      "Newborns typically produce 5 to 6+ heavily wet nappies per 24 hours after day 5.",
+      "Formula-fed stools tend to be slightly firmer and tan/brown compared to seedy mustard breastfed stools.",
+      "Watery, frequent stools can cause dehydration quickly in young babies; offer frequent milk feeds."
+    ],
+    "whenToSeekHelp": "See a doctor promptly for pale/chalky white stools, black stools (after newborn meconium), red blood-streaked stools, or signs of dehydration (dry mouth, sunken fontanelle, fewer than 4 wet nappies in 24h)."
+  },
+  {
+    "id": "pbb-feeding-guide",
+    "title": "Breastfeeding and formula feeding guide",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["feed", "feeding", "formula", "breastfeeding", "breastfed", "bottle", "volume", "ml", "cluster", "reflux"],
+    "summary": "Feed responsively to baby's hunger cues (rooting, sucking hands, stirring). With breastfeeding, adequate intake is measured by steady weight gain and wet nappies rather than mL volume.",
+    "bullets": [
+      "Formula-fed babies generally take around 150 mL per kg of body weight per day across 24 hours as a rough guide (varies by appetite and age).",
+      "Prepare infant formula using cooled boiled water and follow the exact scoop ratio on the tin.",
+      "Do not give plain water before 6 months unless advised by a doctor, and never give honey under 12 months."
+    ],
+    "whenToSeekHelp": "Contact your GP, CAFHS nurse, or the Australian Breastfeeding Association (1800 686 268) if baby has poor weight gain, painful feeds, forceful projectile vomiting, or refuses multiple feeds."
+  },
+  {
+    "id": "sa-starting-solids",
+    "title": "Introducing solid foods and common allergens",
+    "source": "SA Health",
+    "url": "https://www.sahealth.sa.gov.au/wps/wcm/connect/public+content/sa+health+internet/conditions/pregnancy/pregnancy",
+    "fetchedDate": "2026-12-13",
+    "tags": ["solids", "food", "allergy", "allergen", "egg", "peanut", "rash", "hives", "iron", "revisit"],
+    "summary": "Introduce solid foods around 6 months (not before 4 months) when baby has good head control, sits with support, and shows interest in food. Start with iron-rich foods and introduce common allergens one at a time before 12 months.",
+    "bullets": [
+      "Introduce common allergens (well-cooked egg, smooth peanut butter, dairy, soy, wheat, sesame, fish) during the day so you can watch for reactions.",
+      "Babies often need 10 to 15 exposures to accept a new flavour; revisit disliked foods after 7 to 14 days.",
+      "Continue breastmilk or infant formula as the main drink until 12 months."
+    ],
+    "whenToSeekHelp": "Call 000 immediately for swelling of lips/tongue, noisy breathing, coughing, wheezing, or floppy/pale appearance after eating. Record mild rashes with photos for GP review."
+  },
+  {
+    "id": "sa-immunisations",
+    "title": "South Australia childhood immunisation schedule",
+    "source": "SA Health",
+    "url": "https://www.sahealth.sa.gov.au/wps/wcm/connect/public+content/sa+health+internet/conditions/pregnancy/pregnancy",
+    "fetchedDate": "2026-12-13",
+    "tags": ["vaccine", "vaccination", "immunisation", "needle", "bexsero", "meningococcal", "nip", "sa health", "rotavirus"],
+    "summary": "Routine childhood immunisations under the National Immunisation Program are free in South Australia at Birth, 2m (from 6 weeks), 4m, 6m, 12m, 18m, and 4 years. SA Health also funds Meningococcal B (Bexsero) at 2m, 4m, and 12m.",
+    "bullets": [
+      "Preterm babies follow their actual chronological birth date for vaccinations (not corrected age).",
+      "Prophylactic paracetamol is specifically recommended in Australia with Bexsero (Meningococcal B) in children under 2 years to reduce post-vaccine fever.",
+      "Bring your SA Child Health Record (Blue Book) to every appointment."
+    ],
+    "whenToSeekHelp": "Contact your GP or Healthdirect (1800 022 222) if your child has a high persistent fever, unusual crying for more than 3 hours, or swelling that worsens after 48 hours."
+  },
+  {
+    "id": "pbb-rashes-sickness",
+    "title": "Common baby rashes and when to photograph for a doctor",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["rash", "spots", "eczema", "nappy rash", "photo", "doctor", "gp", "glass test", "skin"],
+    "summary": "Many baby rashes (heat rash, viral rashes, mild eczema, nappy rash) fade before a GP appointment. Taking well-lit photos with timestamps helps your doctor see how the rash evolved.",
+    "bullets": [
+      "Use the glass test: press a clear glass firmly against the rash. If the spots fade/blanch, it is less likely to be meningococcal.",
+      "Note whether the rash appeared with or after a fever, or after a new food or detergent.",
+      "For nappy rash, allow nappy-free air time and apply a thick zinc barrier cream."
+    ],
+    "whenToSeekHelp": "Call 000 immediately if a rash does NOT fade under a clear glass (petechiae/purpura) or is accompanied by fever, neck stiffness, or extreme drowsiness."
+  },
+  {
+    "id": "pbb-jaundice-newborn",
+    "title": "Newborn jaundice (yellow skin and eyes)",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["jaundice", "yellow", "newborn", "eyes", "skin", "bilirubin", "phototherapy"],
+    "summary": "Mild jaundice is very common in newborns from day 2 to 5 as the liver matures. Frequent breast or formula feeds help clear bilirubin through wet and dirty nappies.",
+    "bullets": [
+      "Check baby's skin and the whites of the eyes in natural daylight.",
+      "Ensure baby is feeding 8 to 12 times per 24 hours and producing regular wet and dirty nappies."
+    ],
+    "whenToSeekHelp": "See a doctor urgently if jaundice appears in the first 24 hours of life, spreads to the tummy/legs, baby is very sleepy or hard to wake for feeds, or stools look pale/chalky."
+  },
+  {
+    "id": "pbb-reflux-posseting",
+    "title": "Baby reflux, posseting, and spit-up",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["reflux", "spit up", "posset", "vomit", "burp", "gord", "feeding"],
+    "summary": "Effortless spilling (posseting) after feeds is normal in healthy, thriving babies and usually peaks around 4 months before improving as baby sits upright.",
+    "bullets": [
+      "Hold baby upright for 20 to 30 minutes after feeds and offer smaller, more frequent feeds if needed.",
+      "Always continue placing baby flat on their back to sleep (never elevate the cot mattress)."
+    ],
+    "whenToSeekHelp": "See a GP if vomiting is forceful/projectile, green or blood-stained, baby arches back in distress during feeds, or weight gain slows."
+  },
+  {
+    "id": "sa-dehydration-gastro",
+    "title": "Gastroenteritis and signs of dehydration",
+    "source": "SA Health",
+    "url": "https://www.sahealth.sa.gov.au/wps/wcm/connect/public+content/sa+health+internet/conditions/pregnancy/pregnancy",
+    "fetchedDate": "2026-12-13",
+    "tags": ["dehydration", "gastro", "vomiting", "diarrhoea", "fluids", "hydralyte", "wet nappy"],
+    "summary": "Babies dehydrate quickly during vomiting or watery diarrhoea. Offer small, frequent breastmilk, formula, or oral rehydration solution (as advised by a pharmacist/GP).",
+    "bullets": [
+      "Track every wet nappy; fewer than 4 wet nappies in 24 hours is a key warning sign.",
+      "Watch for dry lips/tongue, crying without tears, sunken soft spot (fontanelle), or lethargy."
+    ],
+    "whenToSeekHelp": "Seek urgent medical care if baby is under 6 months with gastro, cannot keep fluids down, has blood in vomit/poo, or shows signs of dehydration. Call Healthdirect 1800 022 222."
+  },
+  {
+    "id": "pbb-teething",
+    "title": "Teething symptoms and safe relief",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["teething", "teeth", "gums", "drooling", "chewing", "chilled"],
+    "summary": "First teeth typically appear between 6 and 10 months (often bottom front two). Mild drooling, red gums, and chewing on hands are common; teething does NOT cause high fever (>= 38°C) or diarrhoea.",
+    "bullets": [
+      "Offer a clean, chilled (not frozen solid) silicone teething ring or cool damp washcloth to chew.",
+      "Avoid teething necklaces (choking/strangulation risk) and topical numbing gels unless advised by a doctor."
+    ],
+    "whenToSeekHelp": "If baby has a fever >= 38°C, rash, or ear pulling, check for illness rather than assuming teething."
+  },
+  {
+    "id": "pbb-colds-breathing",
+    "title": "Colds, blocked nose, and breathing red flags",
+    "source": "Pregnancy, Birth and Baby",
+    "url": "https://www.pregnancybirthbaby.org.au/",
+    "fetchedDate": "2026-12-13",
+    "tags": ["cold", "cough", "nose", "congestion", "rsv", "bronchiolitis", "breathing", "saline"],
+    "summary": "Young babies breathe mainly through their nose, so a mild cold can make feeding harder. Saline nasal drops/spray before feeds and extra rest help most mild viral colds.",
+    "bullets": [
+      "Offer smaller, more frequent feeds if baby tires easily while feeding with a blocked nose.",
+      "Do not give over-the-counter cough or cold medicines to children under 6 years."
+    ],
+    "whenToSeekHelp": "Call 000 immediately for fast or laboured breathing, nostrils flaring, ribs sucking in (recessions), grunting, blue/grey lips, or pauses in breathing."
+  },
+  {
+    "id": "sa-toilet-training",
+    "title": "Toilet training readiness (18 months to 4 years)",
+    "source": "SA Health",
+    "url": "https://www.sahealth.sa.gov.au/wps/wcm/connect/public+content/sa+health+internet/conditions/pregnancy/pregnancy",
+    "fetchedDate": "2026-12-13",
+    "tags": ["toilet", "potty", "training", "toddler", "nappy", "dry", "constipation"],
+    "summary": "Most children show readiness signs between 2 and 3 years: staying dry for 2+ hours, telling you when a nappy is wet/dirty, pulling pants up/down, and showing interest in the toilet.",
+    "bullets": [
+      "Keep it relaxed and positive; pause for a few weeks if your child resists or becomes stressed.",
+      "Nighttime dryness often takes months or years longer than daytime training and is completely normal."
+    ],
+    "whenToSeekHelp": "Speak with a GP or CAFHS nurse if your child holds poo, has painful hard stools, or sudden regression with pain on weeing."
+  },
+  {
+    "id": "sa-sun-safety",
+    "title": "Baby sun safety in South Australia (UV >= 3)",
+    "source": "SA Health",
+    "url": "https://www.sahealth.sa.gov.au/wps/wcm/connect/public+content/sa+health+internet/conditions/pregnancy/pregnancy",
+    "fetchedDate": "2026-12-13",
+    "tags": ["sun", "uv", "sunscreen", "hat", "shade", "heat", "summer", "adelaide"],
+    "summary": "Keep babies under 12 months out of direct sunlight whenever UV is 3 or higher. Shade, UPF50+ loose clothing, and a broad-brimmed hat are the primary protection.",
+    "bullets": [
+      "Avoid draping heavy blankets over a pram (traps dangerous heat); use a proper breathable sunshade.",
+      "From 6 months, apply small amounts of SPF50+ baby/sensitive sunscreen to exposed skin not covered by clothing."
+    ],
+    "whenToSeekHelp": "Seek medical advice for any sunburn in a baby under 12 months, or signs of heat exhaustion (flushed, lethargic, rapid breathing, few wet nappies)."
+  }
+]

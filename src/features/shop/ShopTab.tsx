@@ -1,0 +1,362 @@
+import { useState } from 'react';
+import { ExternalLink, Plus, Store, Tag, TrendingDown } from 'lucide-react';
+import { useApp } from '@/app/AppContext';
+import { getLocalMonthKey } from '@/domain/time';
+import type { ShopCategory } from '@/types/models';
+
+const AU_STORE_SEARCHES = [
+  { name: 'Chemist Warehouse', buildUrl: (q: string) => `https://www.chemistwarehouse.com.au/search?searchtext=${encodeURIComponent(q)}` },
+  { name: 'Woolworths', buildUrl: (q: string) => `https://www.woolworths.com.au/shop/search/products?searchTerm=${encodeURIComponent(q)}` },
+  { name: 'Coles', buildUrl: (q: string) => `https://www.coles.com.au/search/products?q=${encodeURIComponent(q)}` },
+  { name: 'Big W', buildUrl: (q: string) => `https://www.bigw.com.au/search?text=${encodeURIComponent(q)}` },
+  { name: 'Amazon AU', buildUrl: (q: string) => `https://www.amazon.com.au/s?k=${encodeURIComponent(q)}` },
+  { name: 'Baby Bunting', buildUrl: (q: string) => `https://www.babybunting.com.au/search?q=${encodeURIComponent(q)}` }
+];
+
+export function ShopTab() {
+  const { shopItems, expenses, addShopItem, restockShopItem, updateShopItemPrice, addStoreListing, deleteShopItem } = useApp();
+  const [selectedMonth, setSelectedMonth] = useState(getLocalMonthKey());
+  const [showAdd, setShowAdd] = useState(false);
+  const [addingStoreForId, setAddingStoreForId] = useState<string | null>(null);
+  const [searchingItemId, setSearchingItemId] = useState<string | null>(null);
+  const [newStoreName, setNewStoreName] = useState('Woolworths');
+  const [newStorePrice, setNewStorePrice] = useState('');
+  const [newStoreUrl, setNewStoreUrl] = useState('');
+  const [packUnits, setPackUnits] = useState('');
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<ShopCategory>('nappies');
+  const [store, setStore] = useState('Chemist Warehouse');
+  const [url, setUrl] = useState('');
+  const [baseline, setBaseline] = useState('35.00');
+  const [current, setCurrent] = useState('35.00');
+  const [stock, setStock] = useState('2');
+  const [lowAt, setLowAt] = useState('1');
+
+  const deals = shopItems.filter((i) => i.currentPriceAud < i.baselinePriceAud);
+  const availableMonths = Array.from(new Set([getLocalMonthKey(), ...expenses.map((e) => e.date.slice(0, 7))])).sort().reverse();
+  const monthExpenses = expenses.filter((e) => e.date.startsWith(selectedMonth));
+  const totalMonthAud = monthExpenses.reduce((sum, e) => sum + e.totalAud, 0);
+
+  const byCategory = monthExpenses.reduce<Record<string, number>>((acc, e) => {
+    acc[e.category] = (acc[e.category] ?? 0) + e.totalAud;
+    return acc;
+  }, {});
+
+  async function handleAdd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    await addShopItem({
+      name: name.trim(),
+      category,
+      store: store.trim() || 'Chemist Warehouse',
+      productUrl: url.trim() || undefined,
+      packUnits: Number(packUnits) > 0 ? Number(packUnits) : undefined,
+      listings: [
+        {
+          id: `ls-${Date.now()}`,
+          store: store.trim() || 'Chemist Warehouse',
+          productUrl: url.trim() || undefined,
+          currentPriceAud: Number(current) || Number(baseline) || 0,
+          lastCheckedUtc: new Date().toISOString()
+        }
+      ],
+      baselinePriceAud: Number(baseline) || 0,
+      currentPriceAud: Number(current) || Number(baseline) || 0,
+      stockCount: Number(stock) || 0,
+      lowStockThreshold: Number(lowAt) || 1
+    });
+    setName('');
+    setUrl('');
+    setPackUnits('');
+    setShowAdd(false);
+  }
+
+  return (
+    <div className="space-y-3.5 text-[13px]">
+      {/* Price Drop Alert Banner */}
+      {deals.length > 0 && (
+        <div
+          className="rounded-2xl p-3 flex items-start gap-2.5"
+          style={{ backgroundColor: 'var(--shop-bg)', border: '1px solid var(--shop)' }}
+        >
+          <TrendingDown className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--shop)' }} aria-hidden="true" />
+          <div>
+            <div className="font-semibold" style={{ color: 'var(--shop)' }}>
+              {deals.length} {deals.length === 1 ? 'Item' : 'Items'} Below Baseline Price
+            </div>
+            <div className="mt-0.5">
+              {deals[0].name} is <strong>${deals[0].currentPriceAud.toFixed(2)}</strong> at {deals[0].store} (baseline ${deals[0].baselinePriceAud.toFixed(2)}).
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Monthly Baby Expenses Summary */}
+      <div className="surface-card rounded-2xl p-3.5 space-y-2 tabular">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <span style={{ color: 'var(--muted)' }}>Monthly Spend</span>
+              <select
+                aria-label="Select expense month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="px-2 py-1 rounded-lg surface-subtle tabular min-h-[40px]"
+              >
+                {availableMonths.slice(0, 60).map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </div>
+            <div className="text-xl font-bold mt-1">${totalMonthAud.toFixed(2)} AUD</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAdd((s) => !s)}
+            className="btn-press px-3.5 py-2 rounded-xl font-semibold flex items-center gap-1 min-h-[44px]"
+            style={{ backgroundColor: 'var(--shop)', color: '#111318' }}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" /> Track Item
+          </button>
+        </div>
+        {Object.keys(byCategory).length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {Object.entries(byCategory).map(([cat, amt]) => (
+              <span key={cat} className="px-2.5 py-1 rounded-lg surface-subtle capitalize">
+                {cat}: ${amt.toFixed(2)}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Add Tracked Item Form */}
+      {showAdd && (
+        <form onSubmit={handleAdd} className="surface-card rounded-2xl p-3.5 space-y-2.5">
+          <div className="text-[14px] font-semibold">Add Tracked Item</div>
+          <input
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Item name (e.g. Huggies Size 3 108pk)"
+            className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ShopCategory)}
+              className="px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
+            >
+              <option value="nappies">Nappies</option>
+              <option value="formula">Formula</option>
+              <option value="wipes">Wipes</option>
+              <option value="meds">Meds</option>
+              <option value="gear">Gear</option>
+              <option value="other">Other</option>
+            </select>
+            <input
+              value={store}
+              onChange={(e) => setStore(e.target.value)}
+              placeholder="Retailer (e.g. Woolworths)"
+              className="px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
+            />
+          </div>
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="Product URL (optional, for daily price check)"
+            className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
+          />
+          <div className="grid grid-cols-2 gap-2 tabular">
+            <label className="space-y-1">
+              <span style={{ color: 'var(--muted)' }}>Baseline Price ($)</span>
+              <input type="number" step="0.01" value={baseline} onChange={(e) => setBaseline(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
+            </label>
+            <label className="space-y-1">
+              <span style={{ color: 'var(--muted)' }}>Current Price ($)</span>
+              <input type="number" step="0.01" value={current} onChange={(e) => setCurrent(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2 tabular">
+            <label className="space-y-1">
+              <span style={{ color: 'var(--muted)' }}>Current Stock</span>
+              <input type="number" value={stock} onChange={(e) => setStock(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
+            </label>
+            <label className="space-y-1">
+              <span style={{ color: 'var(--muted)' }}>Pack Units (optional)</span>
+              <input type="number" value={packUnits} onChange={(e) => setPackUnits(e.target.value)} placeholder="e.g. 108" className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
+            </label>
+          </div>
+          <label className="space-y-1 block tabular">
+            <span style={{ color: 'var(--muted)' }}>Low Stock Alert At</span>
+            <input type="number" value={lowAt} onChange={(e) => setLowAt(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" className="btn-press flex-1 py-2.5 rounded-xl font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--shop)', color: '#111318' }}>
+              Save Item
+            </button>
+            <button type="button" onClick={() => setShowAdd(false)} className="btn-press px-4 py-2.5 rounded-xl surface-subtle min-h-[44px]">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Tracked Items List */}
+      <div className="space-y-2.5">
+        {shopItems.map((item) => {
+          const isDeal = item.currentPriceAud < item.baselinePriceAud;
+          const isLow = item.stockCount <= item.lowStockThreshold;
+          const sortedListings = [...(item.listings ?? [{ id: 'primary', store: item.store, productUrl: item.productUrl, currentPriceAud: item.currentPriceAud }])]
+            .sort((a, b) => a.currentPriceAud - b.currentPriceAud);
+          const perUnit = item.packUnits && item.packUnits > 0 ? item.currentPriceAud / item.packUnits : null;
+
+          return (
+            <div key={item.id} className="surface-card rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[14px]">{item.name}</div>
+                  <div style={{ color: 'var(--muted)' }}>
+                    Best: {item.store} · Baseline ${item.baselinePriceAud.toFixed(2)}
+                    {perUnit !== null ? ` · $${perUnit.toFixed(2)}/unit` : ''}
+                  </div>
+                </div>
+                <div className="text-right tabular shrink-0">
+                  <div className="text-[15px] font-bold" style={{ color: isDeal ? 'var(--nappy)' : 'var(--text)' }}>
+                    ${item.currentPriceAud.toFixed(2)}
+                  </div>
+                  <div className="font-medium flex items-center justify-end gap-1" style={{ color: isDeal ? 'var(--nappy)' : 'var(--muted)' }}>
+                    {isDeal && <Tag className="w-3.5 h-3.5" aria-hidden="true" />}
+                    <span>{isDeal ? 'Below target' : 'At/above target'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Multi-Store Comparison List */}
+              <div className="space-y-1.5 pt-1">
+                {sortedListings.map((ls, idx) => (
+                  <div key={ls.id} className="surface-subtle rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 tabular">
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className="font-medium truncate">{ls.store}</span>
+                      {idx === 0 && sortedListings.length > 1 && (
+                        <span className="px-1.5 py-0.5 rounded text-xs font-semibold" style={{ backgroundColor: 'var(--nappy-bg)', color: 'var(--nappy)' }}>
+                          Cheapest
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-semibold">${ls.currentPriceAud.toFixed(2)}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = window.prompt(`Update ${ls.store} AUD price:`, ls.currentPriceAud.toFixed(2));
+                          if (val && !Number.isNaN(Number(val))) updateShopItemPrice(item.id, Number(val), item.listings ? ls.id : undefined);
+                        }}
+                        className="px-2 py-1 rounded-lg surface-card min-h-[36px]"
+                        style={{ color: 'var(--muted)' }}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Quick AU Store Search Links */}
+              {searchingItemId === item.id && (
+                <div className="surface-subtle rounded-xl p-2.5 space-y-2">
+                  <div style={{ color: 'var(--muted)' }}>Open pre-filled AU retailer search:</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {AU_STORE_SEARCHES.map((s) => (
+                      <a
+                        key={s.name}
+                        href={s.buildUrl(item.name)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg surface-card font-medium inline-flex items-center gap-1 min-h-[40px]"
+                        style={{ color: 'var(--shop)' }}
+                      >
+                        <span>{s.name}</span>
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Add Another Store Form */}
+              {addingStoreForId === item.id && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newStoreName.trim() || !newStorePrice) return;
+                    await addStoreListing(item.id, newStoreName, Number(newStorePrice), newStoreUrl);
+                    setNewStorePrice('');
+                    setNewStoreUrl('');
+                    setAddingStoreForId(null);
+                  }}
+                  className="surface-subtle rounded-xl p-2.5 space-y-2"
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    <input value={newStoreName} onChange={(e) => setNewStoreName(e.target.value)} placeholder="Store name" className="px-2.5 py-2 rounded-lg surface-card min-h-[44px]" />
+                    <input type="number" step="0.01" required value={newStorePrice} onChange={(e) => setNewStorePrice(e.target.value)} placeholder="Price ($)" className="px-2.5 py-2 rounded-lg surface-card tabular min-h-[44px]" />
+                  </div>
+                  <input value={newStoreUrl} onChange={(e) => setNewStoreUrl(e.target.value)} placeholder="Product URL at this store (optional)" className="w-full px-2.5 py-2 rounded-lg surface-card min-h-[44px]" />
+                  <div className="flex gap-2">
+                    <button type="submit" className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--shop)', color: '#111318' }}>Save Store</button>
+                    <button type="button" onClick={() => setAddingStoreForId(null)} className="btn-press px-3 py-2 rounded-lg surface-card min-h-[44px]">Cancel</button>
+                  </div>
+                </form>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                <span
+                  className="px-2.5 py-1 rounded-full font-medium tabular"
+                  style={
+                    isLow
+                      ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn)' }
+                      : { backgroundColor: 'var(--card-2)', color: 'var(--muted)' }
+                  }
+                >
+                  Stock: {item.stockCount} {isLow ? '· Low' : ''}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSearchingItemId((cur) => (cur === item.id ? null : item.id))}
+                    className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" /> AU Stores
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddingStoreForId((cur) => (cur === item.id ? null : item.id))}
+                    className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
+                  >
+                    <Store className="w-3.5 h-3.5" aria-hidden="true" /> + Store
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => restockShopItem(item)}
+                    className="btn-press px-3 py-2 rounded-xl font-semibold min-h-[44px]"
+                    style={{ backgroundColor: 'var(--shop-bg)', color: 'var(--shop)' }}
+                  >
+                    + Restock
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteShopItem(item.id)}
+                    className="btn-press px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]"
+                    style={{ color: 'var(--muted)' }}
+                  >
+                    Del
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
