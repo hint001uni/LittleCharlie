@@ -24,7 +24,6 @@ export function MoreTab() {
     exportBackup,
     importBackup,
     resetDemoData,
-    loadFiveYearStressData,
     showToast
   } = useApp();
 
@@ -348,15 +347,6 @@ export function MoreTab() {
             <RotateCcw className="w-4 h-4" aria-hidden="true" /> Reset
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={loadFiveYearStressData}
-          className="btn-press w-full py-2.5 rounded-xl surface-subtle font-medium min-h-[44px]"
-          style={{ color: 'var(--muted)' }}
-        >
-          Load 5-Year Stress Dataset (~11.7k records)
-        </button>
       </section>
     </div>
   );

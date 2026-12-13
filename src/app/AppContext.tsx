@@ -104,7 +104,6 @@ interface AppContextValue {
   deleteShopItem: (id: string) => Promise<void>;
   addPumpingLog: (amountMl: number, side: BreastSide, storedInFreezer: boolean) => Promise<void>;
   resetDemoData: () => Promise<void>;
-  loadFiveYearStressData: () => Promise<void>;
   exportBackup: () => Promise<string>;
   importBackup: (json: string) => Promise<void>;
   triggerSync: () => Promise<void>;
@@ -702,14 +701,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast('Demo seed data restored');
   }, [reloadAll, showToast]);
 
-  // Dynamic import keeps stressSeed.ts out of initial startup bundle
-  const loadFiveYearStressData = useCallback(async () => {
-    const { seedFiveYearStressDataset } = await import('@/db/stressSeed');
-    const count = await seedFiveYearStressDataset();
-    await reloadAll();
-    showToast(`Loaded 5-year stress dataset (${count.toLocaleString()} records)`);
-  }, [reloadAll, showToast]);
-
   const unlockFamilySync = useCallback(async (passphrase: string, email?: string) => {
     const res = await signInWithFamilyPassphrase(passphrase, email);
     if (res.ok) {
@@ -803,7 +794,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteShopItem,
         addPumpingLog,
         resetDemoData,
-        loadFiveYearStressData,
         exportBackup: exportAllDataJson,
         importBackup: async (json: string) => {
           await importAllDataJson(json);
