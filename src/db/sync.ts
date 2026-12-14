@@ -92,7 +92,10 @@ export async function flushSyncQueue(householdId: string): Promise<{ flushed: nu
   }
 
   if (flushed === compacted.length && rawPending.length > 0) {
-    await db.syncQueue.clear();
+    const flushedIds = rawPending.map((r) => r.id).filter((id): id is number => typeof id === 'number');
+    if (flushedIds.length > 0) {
+      await db.syncQueue.bulkDelete(flushedIds);
+    }
   }
 
   const remaining = await db.syncQueue.count();
@@ -119,7 +122,12 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
       if (row.deleted && row.payload?.id) {
         await table.delete(row.payload.id);
       } else if (row.payload) {
-        await table.put(row.payload);
+        if (table.name === 'photos' && row.payload.id) {
+          const existing = (await table.get(row.payload.id)) as { blob?: Blob } | undefined;
+          await table.put(existing?.blob ? { ...row.payload, blob: existing.blob } : row.payload);
+        } else {
+          await table.put(row.payload);
+        }
       }
       applied++;
     }
@@ -143,6 +151,9 @@ export async function subscribeToHouseholdRealtime(householdId: string, onRemote
         if (!table || table.name === 'syncQueue') return;
         if (row.deleted && row.payload.id) {
           await table.delete(row.payload.id);
+        } else if (table.name === 'photos' && row.payload.id) {
+          const existing = (await table.get(row.payload.id)) as { blob?: Blob } | undefined;
+          await table.put(existing?.blob ? { ...row.payload, blob: existing.blob } : row.payload);
         } else {
           await table.put(row.payload);
         }

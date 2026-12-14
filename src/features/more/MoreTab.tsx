@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bell, Download, Moon, RotateCcw, Sun, Users } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { getLocalDateKey } from '@/domain/time';
 import {
   DEFAULT_PUSH_PREFS,
   getPushStatus,
@@ -39,6 +40,7 @@ export function MoreTab() {
   const [authError, setAuthError] = useState('');
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const pushPrefs: PushPreferences = { ...DEFAULT_PUSH_PREFS, ...(settings.pushPrefs ?? {}) };
 
@@ -219,7 +221,7 @@ export function MoreTab() {
               category: 'medication',
               dose: rtDose.trim() || undefined,
               minIntervalHours: Number(rtInterval) || undefined,
-              startDate: new Date().toISOString().slice(0, 10)
+              startDate: getLocalDateKey()
             });
             setRtName('');
             setRtDose('');
@@ -454,10 +456,19 @@ export function MoreTab() {
           </label>
           <button
             type="button"
-            onClick={resetDemoData}
+            onClick={() => {
+              if (!confirmReset) {
+                setConfirmReset(true);
+                setTimeout(() => setConfirmReset(false), 4000);
+                return;
+              }
+              setConfirmReset(false);
+              void resetDemoData();
+            }}
             className="btn-press py-2.5 rounded-xl surface-subtle font-semibold flex items-center justify-center gap-1 min-h-[44px]"
+            style={confirmReset ? { backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' } : undefined}
           >
-            <RotateCcw className="w-4 h-4" aria-hidden="true" /> Reset
+            <RotateCcw className="w-4 h-4" aria-hidden="true" /> {confirmReset ? 'Confirm?' : 'Reset'}
           </button>
         </div>
       </section>

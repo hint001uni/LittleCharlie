@@ -81,8 +81,10 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
   const lastHintSide = activeNursing?.lastSide ?? lastCompletedNursing?.lastSide ?? (lastCompletedNursing?.side === 'R' ? 'R' : lastCompletedNursing?.side === 'L' ? 'L' : undefined);
 
   async function handleSave() {
-    const startIso = fromLocalDateTimeInput(startStr) ?? new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const parsedStart = fromLocalDateTimeInput(startStr) ?? nowIso;
     if (editing) {
+      const startIso = startStr === toLocalDateTimeInput(editing.startUtc) ? editing.startUtc : parsedStart;
       await updateFeed(editing.id, {
         startUtc: startIso,
         mode: tab === 'nursing' ? 'breast' : bottleType,
@@ -95,20 +97,26 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
 
     if (tab === 'nursing') {
       if (activeNursing) {
+        const startIso = startStr === toLocalDateTimeInput(activeNursing.startUtc) ? activeNursing.startUtc : parsedStart;
         await saveNursingFeed(activeNursing.id, { startUtc: startIso, notes: notes.trim() || undefined });
       }
       onClose();
       return;
     }
 
-    await logBottleFeed(bottleType, amountMl, startIso, notes.trim() || undefined);
+    const bottleStart = startStr === toLocalDateTimeInput(nowIso) ? nowIso : parsedStart;
+    await logBottleFeed(bottleType, amountMl, bottleStart, notes.trim() || undefined);
     onClose();
   }
 
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col max-w-[480px] mx-auto"
-      style={{ backgroundColor: 'var(--bg)' }}
+      style={{
+        backgroundColor: 'var(--bg)',
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)'
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={editing ? 'Edit feeding' : 'Add feeding'}

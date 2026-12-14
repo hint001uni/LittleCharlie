@@ -69,8 +69,8 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
   const isAnyTimerRunning = Boolean((activeSleep && !activeSleep.pausedAtUtc) || activeNursing?.activeSide);
 
   useEffect(() => {
-    if (!isAnyTimerRunning) return;
-    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    const intervalMs = isAnyTimerRunning ? 1000 : 30000;
+    const id = setInterval(() => setTick((t) => t + 1), intervalMs);
     return () => clearInterval(id);
   }, [isAnyTimerRunning]);
 

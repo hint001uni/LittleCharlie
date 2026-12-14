@@ -71,6 +71,10 @@ export function PhotoLightbox({ src, caption, subtitle, onClose }: PhotoLightbox
   return (
     <div
       className="fixed inset-0 z-[60] flex flex-col bg-black/95 text-white"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)'
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={caption}

@@ -259,20 +259,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!cloudAuth.signedIn) return;
     let cleanup: (() => void) | undefined;
     let cancelled = false;
+
+    const syncNow = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const res = await flushSyncQueue(settings.householdId);
+      setPendingSyncCount(res.remaining);
+      const pulled = await pullFromSupabase(settings.householdId);
+      if (pulled > 0 || res.flushed > 0) {
+        await reloadAll();
+      }
+    };
+
+    void syncNow();
     void subscribeToHouseholdRealtime(settings.householdId, () => {
       void reloadAll();
     }).then((fn) => {
       if (cancelled) fn();
       else cleanup = fn;
     });
-    const onOnline = () => {
-      void flushSyncQueue(settings.householdId).then(() => reloadAll());
+
+    const onOnline = () => void syncNow();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void syncNow();
     };
     window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
       cleanup?.();
       window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [cloudAuth.signedIn, settings.householdId, reloadAll]);
 

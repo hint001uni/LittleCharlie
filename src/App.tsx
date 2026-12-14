@@ -275,7 +275,8 @@ function AppShell() {
       {toast && (
         <div
           role="status"
-          className="fixed left-4 right-4 bottom-20 max-w-[448px] mx-auto z-50 rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2 text-[13px] surface-subtle"
+          className="fixed left-4 right-4 max-w-[448px] mx-auto z-50 rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2 text-[13px] surface-subtle"
+          style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom))' }}
         >
           <span className="truncate">{toast.message}</span>
           {toast.onUndo && (

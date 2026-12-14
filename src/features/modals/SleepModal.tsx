@@ -115,8 +115,11 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   }
 
   async function handleSave() {
-    const parsedStart = fromLocalDateTimeInput(startStr) ?? new Date().toISOString();
-    const parsedEnd = fromLocalDateTimeInput(endStr) ?? new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const parsedStart = startEdited
+      ? (fromLocalDateTimeInput(startStr) ?? nowIso)
+      : (activeSleep?.startUtc ?? nowIso);
+    const parsedEnd = fromLocalDateTimeInput(endStr) ?? nowIso;
     if (isEditingCompleted && activeSleep) {
       await updateSleep(activeSleep.id, {
         startUtc: parsedStart,
@@ -130,7 +133,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     if (activeSleep) {
       await saveSleep(activeSleep.id, {
         startUtc: parsedStart,
-        endUtc: isPaused ? parsedEnd : new Date().toISOString(),
+        endUtc: isPaused ? (activeSleep.pausedAtUtc ?? parsedEnd) : nowIso,
         kind,
         notes: notes.trim() || undefined
       });
@@ -143,7 +146,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     if (created) {
       await saveSleep(created.id, {
         startUtc: parsedStart,
-        endUtc: Date.parse(parsedEnd) >= Date.parse(parsedStart) ? parsedEnd : new Date().toISOString(),
+        endUtc: Date.parse(parsedEnd) >= Date.parse(parsedStart) ? parsedEnd : nowIso,
         kind,
         notes: notes.trim() || undefined
       });
@@ -154,7 +157,11 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col max-w-[480px] mx-auto"
-      style={{ backgroundColor: 'var(--bg)' }}
+      style={{
+        backgroundColor: 'var(--bg)',
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)'
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={isEditingCompleted ? 'Edit sleep' : 'Add sleep'}

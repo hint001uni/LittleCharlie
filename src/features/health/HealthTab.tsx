@@ -93,14 +93,6 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     };
   }, [selectedEpisode?.id, loadEpisodePhotos]);
 
-  if (!activeChild) return null;
-
-  const age = getChildAgeInfo(activeChild);
-  const baseline = getAgeBaseline(age.correctedMonths);
-  const schedule = getScheduleForState(activeChild.auState);
-  const results = searchHealthArticles(query);
-  const visibleArticles = query.trim() ? results : results.slice(0, 4);
-
   const episodeTemps = useMemo(
     () =>
       [...temperatures]
@@ -108,6 +100,14 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
         .sort((a, b) => Date.parse(b.timestampUtc) - Date.parse(a.timestampUtc)),
     [temperatures, selectedEpisode?.id]
   );
+
+  if (!activeChild) return null;
+
+  const age = getChildAgeInfo(activeChild);
+  const baseline = getAgeBaseline(age.correctedMonths);
+  const schedule = getScheduleForState(activeChild.auState);
+  const results = searchHealthArticles(query);
+  const visibleArticles = query.trim() ? results : results.slice(0, 4);
 
   const todayPrefix = getLocalDateKey();
   const todayWetCount = nappies.filter((n) => getLocalDateKey(n.timestampUtc) === todayPrefix && n.wet !== 'none').length;
@@ -528,7 +528,17 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
 
       {/* DOCTOR VISIT SUMMARY MODAL */}
       {doctorOpen && selectedEpisode && (
-        <div className="fixed inset-0 z-50 flex flex-col p-4 overflow-y-auto" style={{ backgroundColor: 'var(--bg)' }} role="dialog" aria-modal="true" aria-label="Doctor Visit Summary">
+        <div
+          className="fixed inset-0 z-50 flex flex-col px-4 overflow-y-auto"
+          style={{
+            backgroundColor: 'var(--bg)',
+            paddingTop: 'max(1rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom))'
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Doctor Visit Summary"
+        >
           <div className="max-w-md mx-auto w-full space-y-3.5 pb-10">
             <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
               <div>
