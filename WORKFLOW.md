@@ -13,7 +13,9 @@
 | `secrets` | No API keys, tokens, or hardcoded passwords in diff | verify, release | `always` | fail |
 | `shortcut-trigger` | Every `shortcut:` comment names an upgrade trigger | verify | `always` | fail |
 | `diff-size` | Warn when a single build adds > 400 lines | verify | `always` | report-only |
-| `unit-sim` | `npm test` (Vitest domain + 5-year 11.7k-row simulation) | verify | `src/**`, `tests/**` | fail |
+| `no-dev-jargon` | No bare `VITE_SUPABASE_` env-var names in `src/features/**/*.tsx` UI copy | verify, release | `src/features/**` | fail |
+| `no-em-dash` | No em dashes (`\u2014`) in `.md` docs or `src/features/**/*.tsx` | verify, release | `*.md`, `src/features/**` | fail |
+| `unit-sim` | `npm test` (Vitest domain unit tests) | verify | `src/**`, `tests/**` | fail |
 | `typecheck-build` | `npm run build` (`tsc -b` + Vite PWA build, bundle < 250 KB gz) | verify | `src/**`, `package.json`, `vite.config.ts` | fail |
 
 ## Budgets

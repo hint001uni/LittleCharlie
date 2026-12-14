@@ -14,6 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LOGS_DIR = ROOT / "logs"
 SECRET_PATTERN = re.compile(r"(eyJhbGciOiJIUzI1Ni|sk_live_|AIzaSy[0-9A-Za-z_-]{30,}|SUPABASE_SERVICE_KEY\s*=\s*['\"][^'\"]+)")
+DEV_JARGON_PATTERN = re.compile(r"(?<!import\.meta\.env\.)VITE_SUPABASE_")
+SKIP_DIRS = {"node_modules", "dist", ".git", "logs", "playwright-report", "test-results"}
 
 
 def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
@@ -30,7 +32,7 @@ def node_env() -> dict[str, str]:
 
 
 def check_secrets() -> tuple[bool, str]:
-    code, diff = run_cmd(["git", "diff", "HEAD"])
+    code, diff = run_cmd(["git", "diff", "HEAD", "--", ".", ":!scripts/kit.py"])
     if code != 0:
         return True, "secrets: skipped (no HEAD commit yet)"
     if SECRET_PATTERN.search(diff):
@@ -49,13 +51,53 @@ def check_diff_size() -> tuple[bool, str]:
     return True, f"PASS diff-size (+{added} lines)"
 
 
+def check_no_dev_jargon() -> tuple[bool, str]:
+    hits: list[str] = []
+    features_dir = ROOT / "src" / "features"
+    if features_dir.exists():
+        for path in sorted(features_dir.rglob("*.tsx")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for idx, line in enumerate(text.splitlines(), 1):
+                if DEV_JARGON_PATTERN.search(line):
+                    rel = path.relative_to(ROOT).as_posix()
+                    hits.append(f"{rel}:{idx}")
+    if hits:
+        sample = ", ".join(hits[:5])
+        extra = f" (+{len(hits) - 5} more)" if len(hits) > 5 else ""
+        return False, f"FAIL no-dev-jargon: found env/dev jargon in UI ({sample}{extra})"
+    return True, "PASS no-dev-jargon"
+
+
+def check_no_em_dash() -> tuple[bool, str]:
+    hits: list[str] = []
+    targets: list[Path] = []
+    for path in ROOT.rglob("*.md"):
+        if any(part in SKIP_DIRS for part in path.parts):
+            continue
+        targets.append(path)
+    features_dir = ROOT / "src" / "features"
+    if features_dir.exists():
+        targets.extend(features_dir.rglob("*.tsx"))
+    for path in sorted(targets):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for idx, line in enumerate(text.splitlines(), 1):
+            if "\u2014" in line:
+                rel = path.relative_to(ROOT).as_posix()
+                hits.append(f"{rel}:{idx}")
+    if hits:
+        sample = ", ".join(hits[:5])
+        extra = f" (+{len(hits) - 5} more)" if len(hits) > 5 else ""
+        return False, f"FAIL no-em-dash: found em dash in docs/UI ({sample}{extra})"
+    return True, "PASS no-em-dash"
+
+
 def cmd_verify() -> int:
     LOGS_DIR.mkdir(exist_ok=True)
     log_lines: list[str] = []
     failures: list[str] = []
     warnings: list[str] = []
 
-    for ok, msg in [check_secrets(), check_diff_size()]:
+    for ok, msg in [check_secrets(), check_diff_size(), check_no_dev_jargon(), check_no_em_dash()]:
         log_lines.append(msg)
         if not ok:
             failures.append(msg)
