@@ -169,7 +169,7 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
           className="btn-press px-2.5 py-2 rounded-xl surface-subtle text-[12px] font-semibold shrink-0 min-h-[44px]"
           title="Switch between clock time and countdown"
         >
-          {predDisplay === 'clock' ? 'HH:MM' : 'In Xm'}
+          {predDisplay === 'clock' ? 'Clock' : 'Countdown'}
         </button>
       </div>
 

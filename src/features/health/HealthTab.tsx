@@ -40,6 +40,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     resolveSicknessEpisode,
     deleteSicknessEpisode,
     addSicknessPhoto,
+    addCustomRoutine,
     toggleVaccine
   } = useApp();
 
@@ -278,51 +279,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
             />
           </form>
 
-          {/* Full Sickness History List */}
-          {sortedEpisodes.length > 0 ? (
-            <div className="space-y-2">
-              <div className="font-semibold text-[14px]">Sickness History ({sortedEpisodes.length})</div>
-              <div className="space-y-1.5">
-                {sortedEpisodes.map((ep) => {
-                  const active = selectedEpisode?.id === ep.id;
-                  const epTemps = temperatures.filter((t) => t.episodeId === ep.id);
-                  const peak = epTemps.length ? Math.max(...epTemps.map((t) => t.tempC)) : null;
-                  return (
-                    <button
-                      key={ep.id}
-                      type="button"
-                      onClick={() => setSelectedEpId(ep.id)}
-                      className="btn-press w-full text-left surface-card rounded-2xl p-3 flex items-center justify-between gap-2 min-h-[56px]"
-                      style={active ? { borderColor: 'var(--sleep)' } : undefined}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[14px] truncate">{ep.title}</div>
-                        <div className="tabular" style={{ color: 'var(--muted)' }}>
-                          {getLocalDateKey(ep.startedAtUtc)}{peak ? ` · Peak ${peak.toFixed(1)}°C` : ''}
-                        </div>
-                      </div>
-                      <span
-                        className="px-2.5 py-1 rounded-full text-[12px] font-semibold shrink-0"
-                        style={
-                          ep.resolvedAtUtc
-                            ? { backgroundColor: 'var(--nappy-bg)', color: 'var(--nappy)' }
-                            : { backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' }
-                        }
-                      >
-                        {ep.resolvedAtUtc ? 'Resolved' : 'Active'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="surface-card rounded-2xl p-5 text-center" style={{ color: 'var(--muted)' }}>
-              No sickness episodes logged yet. Add one above to track temperatures and doctor photos.
-            </div>
-          )}
-
-          {/* Selected Episode Detail + Zoomable Photo Gallery */}
+          {/* Selected Episode Detail + Zoomable Photo Gallery (pinned ABOVE history so never buried) */}
           {selectedEpisode && (
             <div className="surface-card rounded-2xl p-3.5 space-y-3">
               <div className="flex items-start justify-between gap-2">
@@ -358,6 +315,26 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                   style={{ backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' }}
                 >
                   Log Temp (°C)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const medName = window.prompt('Medication name (e.g. Baby Panadol, Nurofen):', 'Baby Panadol');
+                    if (!medName?.trim()) return;
+                    const dose = window.prompt('Dose (e.g. 2.4 mL):', '2.4 mL') ?? '';
+                    const hrs = window.prompt('Minimum hours between doses:', '4') ?? '4';
+                    void addCustomRoutine({
+                      name: medName.trim(),
+                      category: 'medication',
+                      dose: dose.trim() || undefined,
+                      minIntervalHours: Number(hrs) || 4,
+                      startDate: getLocalDateKey()
+                    });
+                  }}
+                  className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold min-h-[44px]"
+                  style={{ color: 'var(--warn)' }}
+                >
+                  + Med
                 </button>
               </div>
 
@@ -415,6 +392,50 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                   Delete
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Full Sickness History List */}
+          {sortedEpisodes.length > 0 ? (
+            <div className="space-y-2">
+              <div className="font-semibold text-[14px]">Sickness History ({sortedEpisodes.length})</div>
+              <div className="space-y-1.5">
+                {sortedEpisodes.map((ep) => {
+                  const active = selectedEpisode?.id === ep.id;
+                  const epTemps = temperatures.filter((t) => t.episodeId === ep.id);
+                  const peak = epTemps.length ? Math.max(...epTemps.map((t) => t.tempC)) : null;
+                  return (
+                    <button
+                      key={ep.id}
+                      type="button"
+                      onClick={() => setSelectedEpId(ep.id)}
+                      className="btn-press w-full text-left surface-card rounded-2xl p-3 flex items-center justify-between gap-2 min-h-[56px]"
+                      style={active ? { borderColor: 'var(--sleep)' } : undefined}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[14px] truncate">{ep.title}</div>
+                        <div className="tabular" style={{ color: 'var(--muted)' }}>
+                          {getLocalDateKey(ep.startedAtUtc)}{peak ? ` · Peak ${peak.toFixed(1)}°C` : ''}
+                        </div>
+                      </div>
+                      <span
+                        className="px-2.5 py-1 rounded-full text-[12px] font-semibold shrink-0"
+                        style={
+                          ep.resolvedAtUtc
+                            ? { backgroundColor: 'var(--nappy-bg)', color: 'var(--nappy)' }
+                            : { backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' }
+                        }
+                      >
+                        {ep.resolvedAtUtc ? 'Resolved' : 'Active'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="surface-card rounded-2xl p-5 text-center" style={{ color: 'var(--muted)' }}>
+              No sickness episodes logged yet. Add one above to track temperatures and doctor photos.
             </div>
           )}
         </section>

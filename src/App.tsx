@@ -172,13 +172,14 @@ function AppShell() {
       >
         <button
           type="button"
+          disabled={childrenList.length < 2}
           onClick={() => {
             if (childrenList.length < 2 || !activeChild) return;
             const idx = childrenList.findIndex((c) => c.id === activeChild.id);
             const next = childrenList[(idx + 1) % childrenList.length];
             if (next) void setActiveChildId(next.id);
           }}
-          className="btn-press flex items-center gap-2 min-w-0 px-1 py-1 rounded-full min-h-[44px]"
+          className={`${childrenList.length > 1 ? 'btn-press cursor-pointer' : 'cursor-default'} flex items-center gap-2 min-w-0 px-1 py-1 rounded-full min-h-[44px]`}
           title={childrenList.length > 1 ? 'Tap to switch child' : undefined}
         >
           <span
@@ -189,7 +190,7 @@ function AppShell() {
           </span>
           <div className="min-w-0 text-left">
             <div className="text-[15px] font-bold truncate">
-              {activeChild?.name ?? 'Charlie'} · {age?.label ?? ''}
+              {activeChild?.name ?? 'Charlie'} · {age?.label ?? ''}{childrenList.length > 1 ? ' ▾' : ''}
             </div>
           </div>
         </button>

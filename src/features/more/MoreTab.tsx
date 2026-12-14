@@ -241,7 +241,7 @@ export function MoreTab() {
             <div style={{ color: 'var(--muted)' }}>
               {cloudAuth.configured
                 ? 'Enter your Family Passphrase once on this phone to enable live two-phone sync:'
-                : 'Running in local offline mode. Add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY to enable cloud sync.'}
+                : 'Running in local-only mode on this device.'}
             </div>
             <div className="flex gap-2">
               <input

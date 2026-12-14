@@ -26,6 +26,7 @@ export function ShopTab() {
   const [packUnits, setPackUnits] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [detecting, setDetecting] = useState(false);
+  const [showMoreFields, setShowMoreFields] = useState(false);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ShopCategory>('nappies');
   const [store, setStore] = useState('Chemist Warehouse');
@@ -232,50 +233,64 @@ export function ShopTab() {
             placeholder="Item name (e.g. Huggies Size 3 108pk)"
             className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
           />
-          <div className="grid grid-cols-2 gap-2">
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as ShopCategory)}
-              className="px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
-            >
-              <option value="nappies">Nappies</option>
-              <option value="formula">Formula</option>
-              <option value="wipes">Wipes</option>
-              <option value="meds">Meds</option>
-              <option value="gear">Gear</option>
-              <option value="other">Other</option>
-            </select>
-            <input
-              value={store}
-              onChange={(e) => setStore(e.target.value)}
-              placeholder="Retailer (e.g. Woolworths)"
-              className="px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
-            />
-          </div>
           <div className="grid grid-cols-2 gap-2 tabular">
             <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>Baseline Price ($)</span>
-              <input type="number" step="0.01" value={baseline} onChange={(e) => setBaseline(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
+              <span style={{ color: 'var(--muted)' }}>Price ($)</span>
+              <input type="number" step="0.01" value={current} onChange={(e) => { setCurrent(e.target.value); setBaseline(e.target.value); }} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
             </label>
-            <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>Current Price ($)</span>
-              <input type="number" step="0.01" value={current} onChange={(e) => setCurrent(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-2 tabular">
             <label className="space-y-1">
               <span style={{ color: 'var(--muted)' }}>Current Stock</span>
               <input type="number" value={stock} onChange={(e) => setStock(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
             </label>
-            <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>Pack Units (optional)</span>
-              <input type="number" value={packUnits} onChange={(e) => setPackUnits(e.target.value)} placeholder="e.g. 108" className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
-            </label>
           </div>
-          <label className="space-y-1 block tabular">
-            <span style={{ color: 'var(--muted)' }}>Low Stock Alert At</span>
-            <input type="number" value={lowAt} onChange={(e) => setLowAt(e.target.value)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
-          </label>
+
+          <button
+            type="button"
+            onClick={() => setShowMoreFields((v) => !v)}
+            className="text-[13px] font-medium py-1"
+            style={{ color: 'var(--shop)' }}
+          >
+            {showMoreFields ? 'Hide extra options' : '+ More options (store, target price, pack size)'}
+          </button>
+
+          {showMoreFields && (
+            <div className="space-y-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as ShopCategory)}
+                  className="px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
+                >
+                  <option value="nappies">Nappies</option>
+                  <option value="formula">Formula</option>
+                  <option value="wipes">Wipes</option>
+                  <option value="meds">Meds</option>
+                  <option value="gear">Gear</option>
+                  <option value="other">Other</option>
+                </select>
+                <input
+                  value={store}
+                  onChange={(e) => setStore(e.target.value)}
+                  placeholder="Retailer (e.g. Woolworths)"
+                  className="px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2 tabular">
+                <label className="space-y-1">
+                  <span style={{ color: 'var(--muted)' }}>Target ($)</span>
+                  <input type="number" step="0.01" value={baseline} onChange={(e) => setBaseline(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
+                </label>
+                <label className="space-y-1">
+                  <span style={{ color: 'var(--muted)' }}>Pack Units</span>
+                  <input type="number" value={packUnits} onChange={(e) => setPackUnits(e.target.value)} placeholder="108" className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
+                </label>
+                <label className="space-y-1">
+                  <span style={{ color: 'var(--muted)' }}>Low Stock</span>
+                  <input type="number" value={lowAt} onChange={(e) => setLowAt(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
+                </label>
+              </div>
+            </div>
+          )}
           <div className="flex gap-2">
             <button type="submit" className="btn-press flex-1 py-2.5 rounded-xl font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--shop)', color: '#111318' }}>
               Save Item

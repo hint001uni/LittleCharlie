@@ -803,7 +803,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.foods.put(record);
     setFoods((prev) => [...prev, record]);
     await bumpSync('foods', record.id, 'upsert', record);
-    showToast(`Saved ${entry.foodName}`);
+    showToast(`Saved ${entry.foodName}`, async () => {
+      await db.foods.delete(record.id);
+      setFoods((prev) => prev.filter((f) => f.id !== record.id));
+      await bumpSync('foods', record.id, 'delete');
+    });
   }, [activeChild, bumpSync, showToast]);
 
   const deleteFood = useCallback(async (id: string) => {

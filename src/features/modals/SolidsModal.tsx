@@ -18,6 +18,7 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
   const [rating, setRating] = useState<1 | 2 | 3 | 4 | 5>(4);
   const [reaction, setReaction] = useState<FoodReactionType>('none');
   const [notes, setNotes] = useState('');
+  const [showAllRevisit, setShowAllRevisit] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -65,12 +66,36 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
         <span className="w-11" />
       </header>
 
-      <form onSubmit={(e) => void handleSave(e)} className="flex-1 overflow-y-auto px-5 py-4 flex flex-col justify-between gap-4">
-        <div className="space-y-4">
+      <form onSubmit={(e) => void handleSave(e)} className="flex-1 flex flex-col min-h-0">
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           {revisit.length > 0 && (
-            <div className="rounded-2xl p-3 text-[13px]" style={{ backgroundColor: 'var(--warn-bg)', border: '1px solid var(--warn)' }}>
-              <div className="font-semibold" style={{ color: 'var(--warn)' }}>Good time to revisit</div>
-              <div className="mt-0.5">{revisit.map((f) => `${f.foodName} (${f.rating}/5)`).join(', ')}</div>
+            <div className="space-y-1.5 text-[13px]">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold" style={{ color: 'var(--warn)' }}>Try again</span>
+                {revisit.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRevisit((v) => !v)}
+                    className="text-[12px] font-medium px-2 py-1"
+                    style={{ color: 'var(--muted)' }}
+                  >
+                    {showAllRevisit ? 'Show less' : `+${revisit.length - 3} more`}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(showAllRevisit ? revisit : revisit.slice(0, 3)).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setFoodName(f.foodName)}
+                    className="btn-press px-2.5 py-1.5 rounded-full text-[12px] font-medium min-h-[36px]"
+                    style={{ backgroundColor: 'var(--warn-bg)', color: 'var(--warn)', border: '1px solid var(--warn)' }}
+                  >
+                    {f.foodName} ({f.rating}/5)
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -149,13 +174,15 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
           />
         </div>
 
-        <button
-          type="submit"
-          className="btn-press w-full py-3.5 rounded-full font-bold text-[15px] min-h-[50px]"
-          style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
-        >
-          Save
-        </button>
+        <div className="shrink-0 px-5 py-4 border-t" style={{ borderColor: 'var(--border)' }}>
+          <button
+            type="submit"
+            className="btn-press w-full py-3.5 rounded-full font-bold text-[15px] min-h-[50px]"
+            style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
+          >
+            Save
+          </button>
+        </div>
       </form>
     </div>
   );

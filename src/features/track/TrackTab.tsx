@@ -41,6 +41,15 @@ function addDays(dateKey: string, delta: number): string {
   return getLocalDateKey(d);
 }
 
+function formatOrdinal(n: number): string {
+  const rounded = Math.round(n);
+  const mod100 = rounded % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  const last = rounded % 10;
+  const suffix = last === 1 ? 'st' : last === 2 ? 'nd' : last === 3 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+}
+
 export function TrackTab() {
   const { activeChild, sleeps, feeds, nappies, foods, growths, addGrowth, deleteFood } = useApp();
 
@@ -158,7 +167,7 @@ export function TrackTab() {
           startMinOfDay: minutesOfDayLocal(ts),
           durationMins: 20,
           title: `${fo.foodName} (${fo.rating}/5)`,
-          detail: `${fo.dateTried}${fo.reaction !== 'none' ? ` · Flagged: ${fo.reaction}` : ''}${fo.notes ? ` · ${fo.notes}` : ''}`,
+          detail: `${formatLocalTime(ts)}${fo.reaction !== 'none' ? ` · Flagged: ${fo.reaction}` : ''}${fo.notes ? ` · ${fo.notes}` : ''}`,
           color: 'var(--tile-solids-bg)',
           textColor: 'var(--tile-solids-fg)'
         });
@@ -168,11 +177,24 @@ export function TrackTab() {
     return items.sort((a, b) => Date.parse(b.startUtc) - Date.parse(a.startUtc));
   }, [sleeps, feeds, nappies, foods, filter]);
 
-  // Day items for selectedDate
-  const dayItems = useMemo(
-    () => allItems.filter((i) => i.dateKey === selectedDate).sort((a, b) => a.startMinOfDay - b.startMinOfDay),
-    [allItems, selectedDate]
-  );
+  // Day items with side-by-side lane layout so concurrent/close events never overlap
+  const dayItemsWithLanes = useMemo(() => {
+    const sorted = allItems.filter((i) => i.dateKey === selectedDate).sort((a, b) => a.startMinOfDay - b.startMinOfDay);
+    const laneEnd: number[] = [];
+    const placed = sorted.map((item) => {
+      const visualEnd = item.startMinOfDay + Math.max(45, item.durationMins);
+      let lane = laneEnd.findIndex((end) => end <= item.startMinOfDay);
+      if (lane === -1) {
+        lane = laneEnd.length;
+        laneEnd.push(visualEnd);
+      } else {
+        laneEnd[lane] = visualEnd;
+      }
+      return { item, lane };
+    });
+    const totalLanes = Math.max(1, laneEnd.length);
+    return placed.map((p) => ({ ...p, totalLanes }));
+  }, [allItems, selectedDate]);
 
   // Daily totals + 7-day averages
   const weekStats = useMemo(() => {
@@ -268,21 +290,21 @@ export function TrackTab() {
               <div style={{ color: 'var(--muted)' }}>Weight</div>
               <div className="font-bold text-[15px] mt-0.5">{latestGrowth?.weightKg ?? '--'} kg</div>
               <div className="font-medium" style={{ color: 'var(--nappy)' }}>
-                {weightPct ? `${weightPct.percentile}th (${weightPct.standard})` : '--'}
+                {weightPct ? `${formatOrdinal(weightPct.percentile)} (${weightPct.standard})` : '--'}
               </div>
             </div>
             <div className="surface-card rounded-2xl p-3">
               <div style={{ color: 'var(--muted)' }}>Length</div>
               <div className="font-bold text-[15px] mt-0.5">{latestGrowth?.lengthCm ?? '--'} cm</div>
               <div className="font-medium" style={{ color: 'var(--nappy)' }}>
-                {lengthPct ? `${lengthPct.percentile}th` : '--'}
+                {lengthPct ? formatOrdinal(lengthPct.percentile) : '--'}
               </div>
             </div>
             <div className="surface-card rounded-2xl p-3">
               <div style={{ color: 'var(--muted)' }}>Head</div>
               <div className="font-bold text-[15px] mt-0.5">{latestGrowth?.headCm ?? '--'} cm</div>
               <div className="font-medium" style={{ color: 'var(--nappy)' }}>
-                {headPct ? `${headPct.percentile}th` : '--'}
+                {headPct ? formatOrdinal(headPct.percentile) : '--'}
               </div>
             </div>
           </div>
@@ -407,7 +429,10 @@ export function TrackTab() {
                   <button
                     key={d.dateKey}
                     type="button"
-                    onClick={() => setSelectedDate(d.dateKey)}
+                    onClick={() => {
+                      setSelectedDate(d.dateKey);
+                      setSelectedItem(null);
+                    }}
                     className="btn-press flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[52px]"
                   >
                     <span className="text-[11px]" style={{ color: 'var(--muted)' }}>{d.weekday}</span>
@@ -423,9 +448,9 @@ export function TrackTab() {
             </div>
           </div>
 
-          {/* Tapped Block Detail Callout */}
+          {/* Pinned Tapped Block Detail Callout (always visible above bottom nav) */}
           {selectedItem && (
-            <div className="surface-card rounded-2xl p-3 flex items-center justify-between gap-2">
+            <div className="fixed left-4 right-4 bottom-20 max-w-[448px] mx-auto z-30 surface-card rounded-2xl p-3 shadow-xl flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-semibold text-[14px] truncate">{selectedItem.title}</div>
                 <div className="truncate" style={{ color: 'var(--muted)' }}>{selectedItem.detail}</div>
@@ -475,13 +500,12 @@ export function TrackTab() {
 
               <div className="surface-card rounded-2xl p-3.5 space-y-2">
                 <div className="font-semibold text-[14px]">{selectedFullLabel}</div>
-                {dayItems.length === 0 ? (
+                {dayItemsWithLanes.length === 0 ? (
                   <div className="py-8 text-center" style={{ color: 'var(--muted)' }}>
                     No entries logged for this day.
                   </div>
                 ) : (
                   <div className="relative" style={{ height: '672px' }}>
-                    {/* Hourly grid lines (0:00 to 23:00, 28px/hour) */}
                     {Array.from({ length: 24 }, (_, hr) => (
                       <div
                         key={hr}
@@ -495,25 +519,31 @@ export function TrackTab() {
                       </div>
                     ))}
 
-                    {/* Activity Bars (tappable!) */}
-                    {dayItems.map((item) => {
+                    {/* Non-overlapping side-by-side lane bars */}
+                    {dayItemsWithLanes.map(({ item, lane, totalLanes }) => {
                       const topPx = (item.startMinOfDay / 60) * 28;
-                      const heightPx = Math.max(22, (Math.min(item.durationMins, 720) / 60) * 28);
+                      const heightPx = Math.max(24, (Math.min(item.durationMins, 720) / 60) * 28);
+                      const widthPct = 100 / totalLanes;
+                      const leftPct = lane * widthPct;
                       return (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => setSelectedItem(item)}
-                          className="btn-press absolute left-12 right-1 rounded-lg px-2.5 flex items-center justify-between gap-2 text-left overflow-hidden"
+                          className="btn-press absolute rounded-lg px-2 flex items-center justify-between gap-1 text-left overflow-hidden"
                           style={{
                             top: `${topPx}px`,
                             height: `${heightPx}px`,
+                            left: `calc(48px + (100% - 52px) * ${leftPct / 100})`,
+                            width: `calc((100% - 52px) * ${widthPct / 100} - 3px)`,
                             backgroundColor: item.color,
                             color: item.textColor
                           }}
                         >
                           <span className="font-semibold text-[12px] truncate">{item.title}</span>
-                          <span className="text-[11px] font-medium tabular shrink-0">{formatLocalTime(item.startUtc)}</span>
+                          {totalLanes === 1 && (
+                            <span className="text-[11px] font-medium tabular shrink-0">{formatLocalTime(item.startUtc)}</span>
+                          )}
                         </button>
                       );
                     })}
