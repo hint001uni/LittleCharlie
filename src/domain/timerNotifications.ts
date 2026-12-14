@@ -15,7 +15,8 @@ export async function showActiveTimerNotification(params: {
         tag: params.tag,
         silent: true,
         requireInteraction: true,
-        icon: `${import.meta.env.BASE_URL}icons/icon-192.png`
+        icon: `${import.meta.env.BASE_URL}icons/icon-192.png`,
+        badge: `${import.meta.env.BASE_URL}icons/badge-96.png`
       });
     }
   } catch {

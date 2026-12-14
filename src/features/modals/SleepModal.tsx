@@ -25,6 +25,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
 
   const [tick, setTick] = useState(0);
   const [startStr, setStartStr] = useState('');
+  const [startEdited, setStartEdited] = useState(false);
   const [endStr, setEndStr] = useState('');
   const [kind, setKind] = useState<'nap' | 'night'>('nap');
   const [notes, setNotes] = useState('');
@@ -35,6 +36,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     if (!open) return;
     if (activeSleep) {
       setStartStr(toLocalDateTimeInput(activeSleep.startUtc));
+      setStartEdited(false);
       setEndStr(toLocalDateTimeInput(activeSleep.endUtc ?? activeSleep.pausedAtUtc ?? new Date().toISOString()));
       setKind(activeSleep.kind);
       setNotes(activeSleep.notes ?? '');
@@ -42,6 +44,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     } else {
       const nowIso = new Date().toISOString();
       setStartStr(toLocalDateTimeInput(nowIso));
+      setStartEdited(false);
       setEndStr(toLocalDateTimeInput(nowIso));
       setKind(inferSleepKindByTime(nowIso));
       setNotes('');
@@ -70,19 +73,23 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   const ss = clockParts.length === 3 ? clockParts[2] : clockParts[1];
 
   async function applyStartedAgo(minsAgo: number) {
-    const shiftedIso = new Date(Date.now() - minsAgo * 60000).toISOString();
+    const anchorMs = activeSleep?.pausedAtUtc ? Date.parse(activeSleep.pausedAtUtc) : Date.now();
+    const shiftedIso = new Date(anchorMs - minsAgo * 60000).toISOString();
     setStartStr(toLocalDateTimeInput(shiftedIso));
+    setStartEdited(true);
     const inferred = inferSleepKindByTime(shiftedIso);
     setKind(inferred);
     if (activeSleep) {
       await updateSleep(activeSleep.id, { startUtc: shiftedIso, kind: inferred });
     } else {
       await startSleep(inferred, shiftedIso);
+      if (activeChild) notifySleepStarted(activeChild.name, shiftedIso);
     }
   }
 
   async function handleStartChange(val: string) {
     setStartStr(val);
+    setStartEdited(true);
     const iso = fromLocalDateTimeInput(val);
     if (!iso) return;
     const inferred = inferSleepKindByTime(iso);
@@ -94,7 +101,8 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
 
   async function handlePrimaryCircle() {
     if (!activeSleep) {
-      const startIso = fromLocalDateTimeInput(startStr) ?? new Date().toISOString();
+      const startIso = startEdited ? (fromLocalDateTimeInput(startStr) ?? new Date().toISOString()) : new Date().toISOString();
+      setStartStr(toLocalDateTimeInput(startIso));
       await startSleep(kind, startIso);
       if (activeChild) notifySleepStarted(activeChild.name, startIso);
     } else if (isRunning) {

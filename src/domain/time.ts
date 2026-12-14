@@ -39,7 +39,7 @@ export function formatClockSeconds(totalSec: number): string {
 }
 
 const dateKeyFormatterCache = new Map<string, Intl.DateTimeFormat>();
-const localTimeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const localTimeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: true });
 
 export function formatLocalTime(utcIso: string): string {
   const d = new Date(utcIso);

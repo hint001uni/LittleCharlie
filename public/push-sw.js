@@ -23,7 +23,7 @@ self.addEventListener('push', (event) => {
     body: payload.body,
     tag: payload.tag || 'lc-push',
     icon: './icons/icon-192.png',
-    badge: './icons/icon-192.png',
+    badge: './icons/badge-96.png',
     data: { url: payload.url || './' }
   };
 

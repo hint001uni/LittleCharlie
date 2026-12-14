@@ -224,7 +224,7 @@ function AppShell() {
       </header>
 
       {/* Isolated Scroll Container (prevents iOS Safari body rubber-band pull-to-refresh) */}
-      <main className="flex-1 overflow-y-auto px-4 py-3.5 pb-24">
+      <main className="flex-1 overflow-y-auto px-4 py-3.5 pb-4">
         {tab === 'home' && (
           <TodayTab
             onOpenSickness={() => {
