@@ -11,9 +11,10 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['manifest.webmanifest'],
+      includeAssets: ['manifest.webmanifest', 'push-sw.js'],
       manifest: false,
       workbox: {
+        importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
       }

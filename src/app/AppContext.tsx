@@ -10,8 +10,10 @@ import {
   signOutFamily,
   subscribeToHouseholdRealtime
 } from '@/db/sync';
-import { getLocalDateKey } from '@/domain/time';
+import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
+import { predictSchedule } from '@/domain/predictions';
 import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
+import { schedulePushReminder } from '@/sync/push';
 import type {
   AppSettings,
   BreastSide,
@@ -422,14 +424,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updatedAt: now
     };
     await db.sleeps.put(updated);
-    setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    const nextSleeps = sleeps.map((s) => (s.id === id ? updated : s));
+    setSleeps(nextSleeps);
     await bumpSync('sleeps', id, 'upsert', updated);
+    if (activeChild) {
+      const age = getChildAgeInfo(activeChild);
+      const pred = predictSchedule({ ageMonths: age.correctedMonths, sleeps: nextSleeps, feeds });
+      if (pred.nextNapUtc) {
+        const remindAtMs = Date.parse(pred.nextNapUtc) - 15 * 60000;
+        if (remindAtMs > Date.now() + 60000) {
+          void schedulePushReminder({
+            id: `nap-${activeChild.id}`,
+            householdId: settings.householdId,
+            category: 'nextNap',
+            urgent: false,
+            dueAtUtc: new Date(remindAtMs).toISOString(),
+            title: `${activeChild.name}'s next nap in 15 mins`,
+            body: 'Sleep window is coming up soon. Tap to open LittleCharlie.'
+          });
+        }
+      }
+    }
     showToast('Sleep saved', async () => {
       await db.sleeps.put(existing);
       setSleeps((prev) => prev.map((s) => (s.id === id ? existing : s)));
       await bumpSync('sleeps', id, 'upsert', existing);
     });
-  }, [sleeps, bumpSync, showToast]);
+  }, [activeChild, sleeps, feeds, settings.householdId, bumpSync, showToast]);
 
   const stopSleep = useCallback(async (id: string) => {
     await saveSleep(id);
@@ -763,12 +784,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.routineLogs.put(record);
     setRoutineLogs((prev) => [...prev, record]);
     await bumpSync('routineLogs', record.id, 'upsert', record);
+    if (routine.category === 'medication' && routine.minIntervalHours && routine.minIntervalHours > 0) {
+      const dueAtMs = Date.parse(now) + routine.minIntervalHours * 3600000;
+      void schedulePushReminder({
+        id: `med-${activeChild.id}-${routine.id}`,
+        householdId: settings.householdId,
+        category: 'medsDue',
+        urgent: true,
+        dueAtUtc: new Date(dueAtMs).toISOString(),
+        title: `${routine.name} safe to give again`,
+        body: `${activeChild.name} · ${routine.minIntervalHours}h spacing window has passed.`
+      });
+    }
     showToast(`Logged ${routine.name}`, async () => {
       await db.routineLogs.delete(record.id);
       setRoutineLogs((prev) => prev.filter((r) => r.id !== record.id));
       await bumpSync('routineLogs', record.id, 'delete');
     });
-  }, [activeChild, bumpSync, showToast]);
+  }, [activeChild, settings.householdId, bumpSync, showToast]);
 
   const addCustomRoutine = useCallback(async (routine: Omit<CustomRoutine, 'id' | 'childId' | 'active' | 'updatedAt'>) => {
     if (!activeChild) return;

@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Download, Moon, RotateCcw, Sun, Users } from 'lucide-react';
+import { Bell, Download, Moon, RotateCcw, Sun, Users } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
-import type { AuState, Sex, ThemeMode } from '@/types/models';
+import {
+  DEFAULT_PUSH_PREFS,
+  getPushStatus,
+  sendTestPush,
+  subscribeToWebPush,
+  syncPushPreferences,
+  unsubscribeFromWebPush
+} from '@/sync/push';
+import type { AuState, PushPreferences, Sex, ThemeMode } from '@/types/models';
 
 export function MoreTab() {
   const {
@@ -29,10 +37,28 @@ export function MoreTab() {
 
   const [passphrase, setPassphrase] = useState('');
   const [authError, setAuthError] = useState('');
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  const pushPrefs: PushPreferences = { ...DEFAULT_PUSH_PREFS, ...(settings.pushPrefs ?? {}) };
 
   useEffect(() => {
     void refreshStorageQuota();
+    void getPushStatus().then((st) => setPushSubscribed(st.subscribed));
   }, [refreshStorageQuota]);
+
+  async function togglePushCategory(key: keyof PushPreferences) {
+    const next: PushPreferences = { ...pushPrefs, [key]: !pushPrefs[key] };
+    await updateSettings({ pushPrefs: next });
+    if (pushSubscribed) {
+      await syncPushPreferences({
+        householdId: settings.householdId,
+        prefs: next,
+        quietStart: '21:00',
+        quietEnd: '07:00'
+      });
+    }
+  }
 
   const [childName, setChildName] = useState('');
   const [childDob, setChildDob] = useState('');
@@ -291,26 +317,94 @@ export function MoreTab() {
           </button>
         </div>
 
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="font-medium">Push Notifications</div>
-            <div style={{ color: 'var(--muted)' }}>Alerts &amp; price drops (quiet 22:00 to 07:00)</div>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              if (typeof Notification === 'undefined') {
-                showToast('Install to Home Screen first for push alerts');
-                return;
+        <div className="pt-2 border-t space-y-2.5" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-medium flex items-center gap-1.5">
+                <Bell className="w-4 h-4" aria-hidden="true" /> Background Push Notifications
+              </div>
+              <div style={{ color: 'var(--muted)' }}>Quiet hours 9 PM to 7 AM (urgent meds &amp; health still ring)</div>
+            </div>
+            <button
+              type="button"
+              disabled={pushBusy}
+              onClick={async () => {
+                setPushBusy(true);
+                try {
+                  if (pushSubscribed) {
+                    await unsubscribeFromWebPush();
+                    setPushSubscribed(false);
+                    showToast('Background push turned off on this phone');
+                  } else {
+                    const res = await subscribeToWebPush({
+                      householdId: settings.householdId,
+                      prefs: pushPrefs,
+                      quietStart: '21:00',
+                      quietEnd: '07:00'
+                    });
+                    if (res.ok) {
+                      setPushSubscribed(true);
+                      showToast('Background push enabled on this phone');
+                    } else {
+                      showToast(res.error ?? 'Could not enable push');
+                    }
+                  }
+                } finally {
+                  setPushBusy(false);
+                }
+              }}
+              className="btn-press px-3.5 py-2 rounded-full font-semibold min-h-[44px] shrink-0"
+              style={
+                pushSubscribed
+                  ? { backgroundColor: 'var(--nappy-bg)', color: 'var(--nappy)' }
+                  : { backgroundColor: 'var(--shop-bg)', color: 'var(--shop)' }
               }
-              const perm = await Notification.requestPermission();
-              showToast(perm === 'granted' ? 'Push notifications enabled' : `Notification permission: ${perm}`);
-            }}
-            className="btn-press px-3.5 py-2 rounded-full font-semibold min-h-[44px]"
-            style={{ backgroundColor: 'var(--shop-bg)', color: 'var(--shop)' }}
-          >
-            {typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'On' : 'Enable'}
-          </button>
+            >
+              {pushBusy ? '...' : pushSubscribed ? 'On' : 'Enable'}
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            {(
+              [
+                ['medsDue', 'Medication safe-spacing due (urgent)'],
+                ['nextNap', 'Next nap / bedtime (15 mins before)'],
+                ['healthAlerts', 'Health / wet-nappy gap alerts (urgent)'],
+                ['priceDrops', 'Shop price drops'],
+                ['partnerUpdates', 'Partner logged an entry']
+              ] as Array<[keyof PushPreferences, string]>
+            ).map(([key, label]) => (
+              <div key={key} className="flex items-center justify-between gap-2 py-1">
+                <span className="text-[12px]" style={{ color: 'var(--text)' }}>{label}</span>
+                <button
+                  type="button"
+                  onClick={() => togglePushCategory(key)}
+                  className="btn-press px-3 py-1 rounded-full text-[11px] font-semibold min-h-[32px]"
+                  style={
+                    pushPrefs[key]
+                      ? { backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }
+                      : { backgroundColor: 'var(--card-2)', color: 'var(--muted)' }
+                  }
+                >
+                  {pushPrefs[key] ? 'On' : 'Off'}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {pushSubscribed && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await sendTestPush(settings.householdId);
+                showToast(res.ok ? 'Test push sent! Check your lock screen.' : res.error ?? 'Test push failed');
+              }}
+              className="btn-press w-full py-2 rounded-xl surface-subtle font-semibold min-h-[44px]"
+              style={{ color: 'var(--sleep)' }}
+            >
+              Send Test Push
+            </button>
+          )}
         </div>
 
         <div className="flex items-center justify-between">

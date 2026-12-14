@@ -42,3 +42,16 @@ In your GitHub repo -> **Settings > Secrets and variables > Actions**, add:
 - `SUPABASE_SERVICE_KEY` (from Supabase Project Settings > API > `service_role` key)
 
 The workflow `.github/workflows/daily-price-check.yml` will run automatically every morning (Adelaide time) to check prices and keep your Supabase free tier awake.
+
+## Step 6 (Optional): Background Web Push Notifications ($0)
+1. Generate a free VAPID key pair once:
+   - Run `npx web-push generate-vapid-keys` (or use any VAPID key generator) to get a **Public Key** and **Private Key**.
+2. In Supabase **SQL Editor**, paste and run `supabase/push_schema.sql`.
+3. Deploy the Edge Function `supabase/functions/send-push/index.ts` and set these Supabase Function Secrets:
+   - `VAPID_PUBLIC_KEY`
+   - `VAPID_PRIVATE_KEY`
+   - `VAPID_SUBJECT` (e.g. `mailto:family@littlecharlie.local`)
+4. In GitHub repo **Settings > Secrets and variables > Actions**, add:
+   - `VITE_VAPID_PUBLIC_KEY` (the Public Key from step 1)
+5. Schedule `send-push` every 5 minutes using Supabase `pg_cron` (or a free cron service calling `POST https://<project>.supabase.co/functions/v1/send-push`).
+6. Open LittleCharlie on each phone (installed to Home Screen) -> **Settings > Push Notifications** -> tap **Enable Background Push** -> tap **Send Test Push**.

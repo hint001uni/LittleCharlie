@@ -227,6 +227,14 @@ export interface SyncQueueItem {
   createdAtUtc: string;
 }
 
+export interface PushPreferences {
+  medsDue: boolean;
+  nextNap: boolean;
+  healthAlerts: boolean;
+  priceDrops: boolean;
+  partnerUpdates: boolean;
+}
+
 export interface AppSettings {
   id: string; // always 'default'
   theme: ThemeMode;
@@ -235,6 +243,7 @@ export interface AppSettings {
   sicknessTileEnabled?: boolean;
   predictionDisplay?: 'clock' | 'countdown';
   dismissedAlerts?: Record<string, string>;
+  pushPrefs?: PushPreferences;
   householdId: string;
   householdInviteCode: string;
   alertRules: AlertRuleConfig;

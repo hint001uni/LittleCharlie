@@ -1,0 +1,206 @@
+import { getSupabaseClient } from '@/db/sync';
+import type { PushPreferences } from '@/types/models';
+
+export const DEFAULT_PUSH_PREFS: PushPreferences = {
+  medsDue: true,
+  nextNap: true,
+  healthAlerts: true,
+  priceDrops: false,
+  partnerUpdates: false
+};
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export function isPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  );
+}
+
+export function isVapidConfigured(): boolean {
+  return Boolean(import.meta.env.VITE_VAPID_PUBLIC_KEY);
+}
+
+export async function getPushStatus(): Promise<{
+  supported: boolean;
+  vapidConfigured: boolean;
+  permission: NotificationPermission | 'unsupported';
+  subscribed: boolean;
+}> {
+  if (!isPushSupported()) {
+    return { supported: false, vapidConfigured: isVapidConfigured(), permission: 'unsupported', subscribed: false };
+  }
+  let subscribed = false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    subscribed = Boolean(sub);
+  } catch {
+    subscribed = false;
+  }
+  return {
+    supported: true,
+    vapidConfigured: isVapidConfigured(),
+    permission: Notification.permission,
+    subscribed
+  };
+}
+
+export async function subscribeToWebPush(params: {
+  householdId: string;
+  prefs: PushPreferences;
+  quietStart: string;
+  quietEnd: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!isPushSupported()) return { ok: false, error: 'Push notifications are not supported in this browser.' };
+  const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+  if (!vapidPublicKey) return { ok: false, error: 'Push notifications are not configured on this deployment yet.' };
+
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return { ok: false, error: 'Notification permission was not granted.' };
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+      });
+    }
+
+    const json = sub.toJSON();
+    const client = await getSupabaseClient();
+    if (!client) return { ok: false, error: 'Cloud sync must be unlocked to register background push.' };
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return { ok: false, error: 'Sign in with your family passphrase first.' };
+
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Australia/Adelaide';
+    const { error } = await client.from('push_subscriptions').upsert(
+      {
+        endpoint: sub.endpoint,
+        household_id: params.householdId,
+        p256dh: json.keys?.p256dh ?? '',
+        auth: json.keys?.auth ?? '',
+        prefs: params.prefs,
+        timezone,
+        quiet_start: params.quietStart,
+        quiet_end: params.quietEnd,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'endpoint' }
+    );
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Failed to enable push.' };
+  }
+}
+
+export async function unsubscribeFromWebPush(): Promise<void> {
+  if (!isPushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    const endpoint = sub.endpoint;
+    await sub.unsubscribe();
+    const client = await getSupabaseClient();
+    if (client) {
+      await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export async function syncPushPreferences(params: {
+  householdId: string;
+  prefs: PushPreferences;
+  quietStart: string;
+  quietEnd: string;
+}): Promise<void> {
+  if (!isPushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    const client = await getSupabaseClient();
+    if (!client) return;
+    await client
+      .from('push_subscriptions')
+      .update({
+        prefs: params.prefs,
+        quiet_start: params.quietStart,
+        quiet_end: params.quietEnd,
+        updated_at: new Date().toISOString()
+      })
+      .eq('endpoint', sub.endpoint)
+      .eq('household_id', params.householdId);
+  } catch {
+    // Best effort
+  }
+}
+
+export async function schedulePushReminder(params: {
+  id: string;
+  householdId: string;
+  category: 'medsDue' | 'nextNap' | 'healthAlerts' | 'priceDrops' | 'partnerUpdates';
+  urgent: boolean;
+  dueAtUtc: string;
+  title: string;
+  body: string;
+}): Promise<void> {
+  try {
+    const client = await getSupabaseClient();
+    if (!client) return;
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return;
+    await client.from('push_reminders').upsert(
+      {
+        id: params.id,
+        household_id: params.householdId,
+        category: params.category,
+        urgent: params.urgent,
+        due_at: params.dueAtUtc,
+        title: params.title,
+        body: params.body,
+        sent_at: null,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // Offline-first: never block local logging if push scheduling fails
+  }
+}
+
+export async function sendTestPush(householdId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const client = await getSupabaseClient();
+    if (!client) return { ok: false, error: 'Cloud sync is not configured.' };
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return { ok: false, error: 'Sign in with your family passphrase first.' };
+
+    const { error } = await client.functions.invoke('send-push', {
+      body: { mode: 'test', householdId }
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Test push failed.' };
+  }
+}
