@@ -17,7 +17,9 @@ export interface SleepLog {
   id: string;
   childId: string;
   startUtc: string;
-  endUtc?: string; // undefined = active running timer
+  endUtc?: string; // undefined = active/paused timer
+  pausedAtUtc?: string; // defined while paused on review screen
+  pausedTotalSeconds?: number;
   kind: 'nap' | 'night';
   notes?: string;
   updatedAt: string;
@@ -30,10 +32,15 @@ export interface FeedLog {
   id: string;
   childId: string;
   startUtc: string;
-  endUtc?: string; // undefined = active running timer
+  endUtc?: string; // undefined = active/paused timer
   mode: FeedMode;
   amountMl?: number; // used for formula / expressed; omitted for breast
-  side?: BreastSide; // used for breast
+  side?: BreastSide; // summary side for breast
+  leftSeconds?: number;
+  rightSeconds?: number;
+  activeSide?: 'L' | 'R' | null;
+  activeSideStartedUtc?: string;
+  lastSide?: 'L' | 'R';
   notes?: string;
   updatedAt: string;
 }
@@ -58,6 +65,7 @@ export interface NappyLog {
   id: string;
   childId: string;
   timestampUtc: string;
+  mode?: 'nappy' | 'potty';
   wet: WetLevel;
   hasPoop: boolean;
   poopConsistency?: PoopConsistency;
@@ -142,6 +150,7 @@ export interface FoodEntry {
   childId: string;
   foodName: string;
   dateTried: string; // YYYY-MM-DD
+  timestampUtc?: string;
   rating: 1 | 2 | 3 | 4 | 5;
   reaction: FoodReactionType;
   notes?: string;
@@ -166,6 +175,7 @@ export interface TrackedItem {
   category: ShopCategory;
   store: string;
   productUrl?: string;
+  imageUrl?: string;
   packUnits?: number;
   listings?: StoreListing[];
   baselinePriceAud: number;
@@ -222,6 +232,9 @@ export interface AppSettings {
   theme: ThemeMode;
   activeChildId: string;
   pumpingEnabled: boolean;
+  sicknessTileEnabled?: boolean;
+  predictionDisplay?: 'clock' | 'countdown';
+  dismissedAlerts?: Record<string, string>;
   householdId: string;
   householdInviteCode: string;
   alertRules: AlertRuleConfig;

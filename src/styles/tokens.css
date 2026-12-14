@@ -1,4 +1,4 @@
-/* Design tokens from UI-CONTEXT.md (Light: Powder Nursery baby blue, Dark: 3 AM warm charcoal) */
+/* Design tokens: Light = Powder Nursery baby blue; Dark = 3 AM warm charcoal */
 :root {
   --bg: #E6F2FA;
   --card: #FCFEFF;
@@ -22,25 +22,48 @@
   --warn-bg: rgba(180, 83, 9, 0.10);
   --shop: #0284C7;
   --shop-bg: rgba(2, 132, 199, 0.11);
-  --nav-bg: rgba(235, 245, 252, 0.95);
-  --duration-fast: 110ms;
+  --nav-bg: rgba(235, 245, 252, 0.96);
+
+  /* Huckleberry-inspired Home activity tiles (high-contrast calibrated) */
+  --tile-sleep-bg: #0E9BB5;
+  --tile-sleep-fg: #FFFFFF;
+  --tile-sleep-sub: #E0F7FA;
+  --tile-feed-bg: #D95B26;
+  --tile-feed-fg: #FFFFFF;
+  --tile-feed-sub: #FFEDD5;
+  --tile-solids-bg: #C2386B;
+  --tile-solids-fg: #FFFFFF;
+  --tile-solids-sub: #FCE7F3;
+  --tile-nappy-bg: #D4A106;
+  --tile-nappy-fg: #1F1900;
+  --tile-nappy-sub: #3D3100;
+  --tile-pump-bg: #6D5BD0;
+  --tile-pump-fg: #FFFFFF;
+  --tile-pump-sub: #EDE9FE;
+  --tile-sick-bg: #C83E3B;
+  --tile-sick-fg: #FFFFFF;
+  --tile-sick-sub: #FEE2E2;
+  --cta-save-bg: #65A30D;
+  --cta-save-fg: #FFFFFF;
+
+  --duration-fast: 120ms;
 }
 
 .dark {
-  --bg: #111318;
-  --card: #1A1E26;
-  --card-2: #232936;
-  --border: #2E3646;
-  --text: #F3F4F6;
-  --muted: #A8B1C2;
-  --sleep: #818CF8;
-  --sleep-bg: rgba(129, 140, 248, 0.16);
-  --sleep-btn-bg: #6366F1;
-  --sleep-btn-fg: #FFFFFF;
-  --feed: #F59E0B;
-  --feed-bg: rgba(245, 158, 11, 0.16);
-  --feed-btn-bg: #F59E0B;
-  --feed-btn-fg: #111318;
+  --bg: #11151E;
+  --card: #19202D;
+  --card-2: #222B3B;
+  --border: #2E3A4E;
+  --text: #F3F6FA;
+  --muted: #A4B2C6;
+  --sleep: #38BDF8;
+  --sleep-bg: rgba(56, 189, 248, 0.16);
+  --sleep-btn-bg: #0EA5C6;
+  --sleep-btn-fg: #08151B;
+  --feed: #FB923C;
+  --feed-bg: rgba(251, 146, 60, 0.16);
+  --feed-btn-bg: #F97316;
+  --feed-btn-fg: #170C04;
   --nappy: #34D399;
   --nappy-bg: rgba(52, 211, 153, 0.15);
   --alert: #F87171;
@@ -49,5 +72,27 @@
   --warn-bg: rgba(251, 191, 36, 0.14);
   --shop: #38BDF8;
   --shop-bg: rgba(56, 189, 248, 0.15);
-  --nav-bg: rgba(20, 24, 32, 0.94);
+  --nav-bg: rgba(17, 21, 30, 0.96);
+
+  /* Huckleberry-inspired Home tiles (night-calibrated for 3 AM feeds) */
+  --tile-sleep-bg: #1CA7C2;
+  --tile-sleep-fg: #06181D;
+  --tile-sleep-sub: #0B2D36;
+  --tile-feed-bg: #E76E36;
+  --tile-feed-fg: #1C0A02;
+  --tile-feed-sub: #381506;
+  --tile-solids-bg: #CE4B7E;
+  --tile-solids-fg: #FFFFFF;
+  --tile-solids-sub: #FCE7F3;
+  --tile-nappy-bg: #E5B928;
+  --tile-nappy-fg: #1F1800;
+  --tile-nappy-sub: #3E3000;
+  --tile-pump-bg: #8B7AE8;
+  --tile-pump-fg: #110B29;
+  --tile-pump-sub: #22174D;
+  --tile-sick-bg: #D9534F;
+  --tile-sick-fg: #FFFFFF;
+  --tile-sick-sub: #FEE2E2;
+  --cta-save-bg: #84CC16;
+  --cta-save-fg: #0E1A02;
 }

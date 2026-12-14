@@ -115,3 +115,56 @@ describe('Time, corrected age, predictions, vaccines, and offline Q&A', () => {
     expect(results[0].id).toBe('sa-fever-babies');
   });
 });
+
+import { formatPredictionLabel, getNursingTotalSeconds, getSleepElapsedSeconds, isAlertDismissed } from '@/domain/timers';
+import { cleanProductUrl, findDuplicateTrackedItem, parseProductFromUrl } from '@/domain/shopUrl';
+import type { FeedLog, SleepLog, TrackedItem } from '@/types/models';
+
+describe('New v0.2 timer, dismissal, and shop URL helpers', () => {
+  it('excludes paused duration from Sleep elapsed seconds', () => {
+    const log: SleepLog = {
+      id: 'sl-1',
+      childId: 'c1',
+      startUtc: '2026-12-14T00:00:00.000Z',
+      pausedAtUtc: '2026-12-14T00:30:00.000Z',
+      pausedTotalSeconds: 300,
+      kind: 'nap',
+      updatedAt: ''
+    };
+    expect(getSleepElapsedSeconds(log, Date.parse('2026-12-14T01:00:00.000Z'))).toBe(1500);
+  });
+
+  it('tracks dual L/R nursing totals accurately', () => {
+    const log: FeedLog = {
+      id: 'fd-1',
+      childId: 'c1',
+      startUtc: '2026-12-14T00:00:00.000Z',
+      mode: 'breast',
+      leftSeconds: 180,
+      rightSeconds: 60,
+      activeSide: 'R',
+      activeSideStartedUtc: '2026-12-14T00:04:00.000Z',
+      updatedAt: ''
+    };
+    expect(getNursingTotalSeconds(log, Date.parse('2026-12-14T00:05:00.000Z'))).toBe(300);
+  });
+
+  it('formats countdown predictions and expires static dismissed alerts after 12h', () => {
+    expect(formatPredictionLabel('2026-12-14T01:25:00.000Z', 'countdown', Date.parse('2026-12-14T01:00:00.000Z'))).toBe('in 25m');
+    const dismissed = { 'alert-wet-drought': '2026-12-14T00:00:00.000Z' };
+    expect(isAlertDismissed('alert-wet-drought', dismissed, Date.parse('2026-12-14T02:00:00.000Z'))).toBe(true);
+    expect(isAlertDismissed('alert-wet-drought', dismissed, Date.parse('2026-12-14T14:00:00.000Z'))).toBe(false);
+  });
+
+  it('strips tracking params, parses AU store URLs, and detects duplicates', () => {
+    const clean = cleanProductUrl('https://www.amazon.com.au/Huggies-Ultra-Dry/dp/B08XYZ1234/ref=sr_1_1?utm_source=google&tag=abc');
+    expect(clean).toBe('https://www.amazon.com.au/dp/B08XYZ1234');
+    const parsed = parseProductFromUrl('https://www.woolworths.com.au/shop/productdetails/12345/huggies-ultra-dry-size-3?utm_medium=cpc');
+    expect(parsed.store).toBe('Woolworths');
+    expect(parsed.guessedName).toContain('Huggies Ultra Dry Size 3');
+    const existing: TrackedItem[] = [
+      { id: '1', householdId: 'h', name: 'Huggies Ultra Dry Size 3 (108pk)', category: 'nappies', store: 'Chemist Warehouse', baselinePriceAud: 38, currentPriceAud: 34, stockCount: 1, lowStockThreshold: 1, updatedAt: '' }
+    ];
+    expect(findDuplicateTrackedItem('Huggies Ultra Dry Size 3', '', existing)?.id).toBe('1');
+  });
+});

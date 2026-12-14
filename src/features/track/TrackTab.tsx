@@ -1,550 +1,267 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Camera, FileText, Plus, Stethoscope } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
-import { getFoodRevisitRecommendations } from '@/domain/alerts';
 import { calculatePercentile, getReferenceCurve } from '@/domain/percentiles';
-import { compressImageToBlob } from '@/domain/photoCompression';
-import { diffMinutesUtc, formatDurationMinutes, formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import type { GrowthMetric } from '@/domain/percentiles';
-import type { BreastSide, FoodReactionType, PoopColor, PoopConsistency, PoopSize, SicknessPhoto, WetLevel } from '@/types/models';
+import { diffMinutesUtc, formatDurationMinutes, formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
+import { getNursingTotalSeconds, getSleepElapsedSeconds } from '@/domain/timers';
+import { SleepModal } from '@/features/modals/SleepModal';
+import { FeedModal } from '@/features/modals/FeedModal';
+import { NappyModal } from '@/features/modals/NappyModal';
+import type { FeedLog, NappyLog, SleepLog } from '@/types/models';
 
-const POOP_COLORS: { id: PoopColor; label: string; hex: string; flag?: boolean }[] = [
-  { id: 'yellow', label: 'Yellow', hex: '#FACC15' },
-  { id: 'mustard', label: 'Mustard', hex: '#CA8A04' },
-  { id: 'green', label: 'Green', hex: '#4D7C0F' },
-  { id: 'brown', label: 'Brown', hex: '#78350F' },
-  { id: 'dark', label: 'Dark (!)', hex: '#27272A', flag: true },
-  { id: 'pale', label: 'Pale (!)', hex: '#E5E7EB', flag: true },
-  { id: 'red', label: 'Red (!)', hex: '#DC2626', flag: true }
-];
+type ReportView = 'day' | 'week' | 'list' | 'summary';
+type CategoryFilter = 'all' | 'sleep' | 'feeds' | 'nappies' | 'solids' | 'growth';
 
-export function TrackTab({ initialSub = 'trends' }: { initialSub?: string }) {
-  const {
-    activeChild,
-    settings,
-    sleeps,
-    feeds,
-    pumpings,
-    nappies,
-    growths,
-    sicknesses,
-    temperatures,
-    loadEpisodePhotos,
-    routineLogs,
-    routines,
-    foods,
-    addNappy,
-    updateSleep,
-    deleteSleep,
-    updateFeed,
-    deleteFeed,
-    deleteNappy,
-    deleteFood,
-    addGrowth,
-    addTemperature,
-    addSicknessEpisode,
-    addSicknessPhoto,
-    addFoodEntry,
-    addPumpingLog
-  } = useApp();
+interface TimelineItem {
+  id: string;
+  category: 'sleep' | 'feeds' | 'nappies' | 'solids';
+  dateKey: string;
+  startUtc: string;
+  startMinOfDay: number;
+  durationMins: number;
+  title: string;
+  detail: string;
+  color: string;
+  textColor: string;
+  rawSleep?: SleepLog;
+  rawFeed?: FeedLog;
+  rawNappy?: NappyLog;
+}
 
-  const [sub, setSub] = useState(initialSub);
-  const [doctorOpen, setDoctorOpen] = useState(false);
-  const [trendRange, setTrendRange] = useState<7 | 30>(7);
-  const [historyLimit, setHistoryLimit] = useState(15);
-  const [episodePhotos, setEpisodePhotos] = useState<(SicknessPhoto & { previewUrl: string })[]>([]);
+function minutesOfDayLocal(utcIso: string): number {
+  const d = new Date(utcIso);
+  if (Number.isNaN(d.getTime())) return 0;
+  return d.getHours() * 60 + d.getMinutes();
+}
 
-  // Nappy form state
-  const [wet, setWet] = useState<WetLevel>('normal');
-  const [hasPoop, setHasPoop] = useState(true);
-  const [poopConsistency, setPoopConsistency] = useState<PoopConsistency>('soft');
-  const [poopColor, setPoopColor] = useState<PoopColor>('mustard');
-  const [poopSize, setPoopSize] = useState<PoopSize>('medium');
+function addDays(dateKey: string, delta: number): string {
+  const d = new Date(`${dateKey}T12:00:00`);
+  d.setDate(d.getDate() + delta);
+  return getLocalDateKey(d);
+}
 
-  // Growth form state
+export function TrackTab() {
+  const { activeChild, sleeps, feeds, nappies, foods, growths, addGrowth, deleteFood } = useApp();
+
+  const [view, setView] = useState<ReportView>('day');
+  const [filter, setFilter] = useState<CategoryFilter>('all');
+  const [selectedDate, setSelectedDate] = useState(getLocalDateKey());
+  const [selectedItem, setSelectedItem] = useState<TimelineItem | null>(null);
+  const [selectedSummaryDay, setSelectedSummaryDay] = useState<string | null>(null);
+  const [listLimit, setListLimit] = useState(25);
+
+  // Reusable edit modal states
+  const [editingSleep, setEditingSleep] = useState<SleepLog | null>(null);
+  const [editingFeed, setEditingFeed] = useState<FeedLog | null>(null);
+  const [editingNappy, setEditingNappy] = useState<NappyLog | null>(null);
+
+  // Growth state
   const [growthMetric, setGrowthMetric] = useState<GrowthMetric>('weight');
   const [growthDate, setGrowthDate] = useState(getLocalDateKey());
   const [wKg, setWKg] = useState('');
   const [lCm, setLCm] = useState('');
   const [hCm, setHCm] = useState('');
 
-  // Food form state
-  const [foodName, setFoodName] = useState('');
-  const [foodRating, setFoodRating] = useState<1 | 2 | 3 | 4 | 5>(4);
-  const [foodReaction, setFoodReaction] = useState<FoodReactionType>('none');
-  const [foodNotes, setFoodNotes] = useState('');
+  // Build 7-day calendar strip ending on selectedDate's week window
+  const weekDays = useMemo(() => {
+    const arr: { dateKey: string; weekday: string; dayNum: string }[] = [];
+    for (let i = -6; i <= 0; i++) {
+      const k = addDays(selectedDate, i);
+      const d = new Date(`${k}T12:00:00`);
+      arr.push({
+        dateKey: k,
+        weekday: d.toLocaleDateString([], { weekday: 'short' }).slice(0, 2),
+        dayNum: String(d.getDate()).padStart(2, '0')
+      });
+    }
+    return arr;
+  }, [selectedDate]);
 
-  // Sickness form state
-  const [epTitle, setEpTitle] = useState('');
-  const [tempInput, setTempInput] = useState('37.8');
-  const [photoCaption, setPhotoCaption] = useState('');
+  // Unified normalized timeline items (only computing within relevant window for 5-year speed)
+  const allItems = useMemo<TimelineItem[]>(() => {
+    const items: TimelineItem[] = [];
 
-  // Pumping form state
-  const [pumpMl, setPumpMl] = useState('120');
-  const [pumpSide, setPumpSide] = useState<BreastSide>('both');
+    if (filter === 'all' || filter === 'sleep') {
+      for (const s of sleeps) {
+        const durMins = Math.max(1, Math.round(getSleepElapsedSeconds(s) / 60));
+        items.push({
+          id: s.id,
+          category: 'sleep',
+          dateKey: getLocalDateKey(s.startUtc),
+          startUtc: s.startUtc,
+          startMinOfDay: minutesOfDayLocal(s.startUtc),
+          durationMins: durMins,
+          title: s.kind === 'night' ? 'Night sleep' : 'Nap',
+          detail: `${formatLocalTime(s.startUtc)} · ${s.endUtc ? formatDurationMinutes(durMins) : 'Running'}${s.notes ? ` · ${s.notes}` : ''}`,
+          color: 'var(--tile-sleep-bg)',
+          textColor: 'var(--tile-sleep-fg)',
+          rawSleep: s
+        });
+      }
+    }
+
+    if (filter === 'all' || filter === 'feeds') {
+      for (const f of feeds) {
+        const durMins = f.mode === 'breast'
+          ? Math.max(1, Math.round(getNursingTotalSeconds(f) / 60))
+          : Math.max(5, f.endUtc ? diffMinutesUtc(f.startUtc, f.endUtc) : 10);
+        const title = f.mode === 'breast'
+          ? `Breast (${f.side ?? 'L'})`
+          : `${f.mode === 'expressed' ? 'Expressed' : 'Formula'} ${f.amountMl ?? 0} mL`;
+        items.push({
+          id: f.id,
+          category: 'feeds',
+          dateKey: getLocalDateKey(f.startUtc),
+          startUtc: f.startUtc,
+          startMinOfDay: minutesOfDayLocal(f.startUtc),
+          durationMins: durMins,
+          title,
+          detail: `${formatLocalTime(f.startUtc)} · ${f.mode === 'breast' ? formatDurationMinutes(durMins) : `${f.amountMl ?? 0} mL`}${f.notes ? ` · ${f.notes}` : ''}`,
+          color: 'var(--tile-feed-bg)',
+          textColor: 'var(--tile-feed-fg)',
+          rawFeed: f
+        });
+      }
+    }
+
+    if (filter === 'all' || filter === 'nappies') {
+      for (const n of nappies) {
+        const label = n.hasPoop
+          ? n.wet !== 'none' ? 'Mixed nappy' : 'Poo'
+          : n.wet !== 'none' ? 'Pee' : 'Dry';
+        const extras = [n.mode === 'potty' ? 'Potty' : null, n.poopColor, n.poopConsistency, n.poopSize, n.notes].filter(Boolean).join(', ');
+        items.push({
+          id: n.id,
+          category: 'nappies',
+          dateKey: getLocalDateKey(n.timestampUtc),
+          startUtc: n.timestampUtc,
+          startMinOfDay: minutesOfDayLocal(n.timestampUtc),
+          durationMins: 15,
+          title: label,
+          detail: `${formatLocalTime(n.timestampUtc)}${extras ? ` · ${extras}` : ''}`,
+          color: 'var(--tile-nappy-bg)',
+          textColor: 'var(--tile-nappy-fg)',
+          rawNappy: n
+        });
+      }
+    }
+
+    if (filter === 'all' || filter === 'solids') {
+      for (const fo of foods) {
+        const ts = fo.timestampUtc ?? `${fo.dateTried}T12:00:00Z`;
+        items.push({
+          id: fo.id,
+          category: 'solids',
+          dateKey: fo.dateTried,
+          startUtc: ts,
+          startMinOfDay: minutesOfDayLocal(ts),
+          durationMins: 20,
+          title: `${fo.foodName} (${fo.rating}/5)`,
+          detail: `${fo.dateTried}${fo.reaction !== 'none' ? ` · Flagged: ${fo.reaction}` : ''}${fo.notes ? ` · ${fo.notes}` : ''}`,
+          color: 'var(--tile-solids-bg)',
+          textColor: 'var(--tile-solids-fg)'
+        });
+      }
+    }
+
+    return items.sort((a, b) => Date.parse(b.startUtc) - Date.parse(a.startUtc));
+  }, [sleeps, feeds, nappies, foods, filter]);
+
+  // Day items for selectedDate
+  const dayItems = useMemo(
+    () => allItems.filter((i) => i.dateKey === selectedDate).sort((a, b) => a.startMinOfDay - b.startMinOfDay),
+    [allItems, selectedDate]
+  );
+
+  // Daily totals + 7-day averages
+  const weekStats = useMemo(() => {
+    const byKey = new Map<string, { dateKey: string; label: string; sleepMins: number; feeds: number; formulaMl: number; wet: number; poo: number }>();
+    for (const d of weekDays) {
+      byKey.set(d.dateKey, { dateKey: d.dateKey, label: `${d.weekday} ${d.dayNum}`, sleepMins: 0, feeds: 0, formulaMl: 0, wet: 0, poo: 0 });
+    }
+    for (const s of sleeps) {
+      const b = byKey.get(getLocalDateKey(s.startUtc));
+      if (b && s.endUtc) b.sleepMins += Math.round(getSleepElapsedSeconds(s) / 60);
+    }
+    for (const f of feeds) {
+      const b = byKey.get(getLocalDateKey(f.startUtc));
+      if (b) {
+        b.feeds += 1;
+        b.formulaMl += f.amountMl ?? 0;
+      }
+    }
+    for (const n of nappies) {
+      const b = byKey.get(getLocalDateKey(n.timestampUtc));
+      if (b) {
+        if (n.wet !== 'none') b.wet += 1;
+        if (n.hasPoop) b.poo += 1;
+      }
+    }
+    const rows = Array.from(byKey.values());
+    const avgSleepMins = Math.round(rows.reduce((a, r) => a + r.sleepMins, 0) / 7);
+    const avgFeeds = (rows.reduce((a, r) => a + r.feeds, 0) / 7).toFixed(1);
+    const avgWet = (rows.reduce((a, r) => a + r.wet, 0) / 7).toFixed(1);
+    const avgPoo = (rows.reduce((a, r) => a + r.poo, 0) / 7).toFixed(1);
+    const selected = byKey.get(selectedDate) ?? rows[rows.length - 1];
+    return { rows, selected, avgSleepMins, avgFeeds, avgWet, avgPoo };
+  }, [weekDays, sleeps, feeds, nappies, selectedDate]);
 
   if (!activeChild) return null;
 
   const age = getChildAgeInfo(activeChild);
-  const subs = [
-    { id: 'trends', label: 'Trends' },
-    { id: 'nappies', label: 'Nappies' },
-    { id: 'growth', label: 'Growth' },
-    { id: 'food', label: 'Food' },
-    { id: 'sickness', label: 'Sickness' },
-    ...(settings.pumpingEnabled ? [{ id: 'pumping', label: 'Pumping' }] : [])
-  ];
+  const selectedMonthLabel = new Date(`${selectedDate}T12:00:00`).toLocaleDateString([], { month: 'short', year: 'numeric' });
+  const selectedFullLabel = new Date(`${selectedDate}T12:00:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
 
-  // Today's summaries (Adelaide local date safe)
-  const todayPrefix = getLocalDateKey();
-  const todayFeeds = feeds.filter((f) => getLocalDateKey(f.startUtc) === todayPrefix);
-  const todayFormulaMl = todayFeeds.reduce((s, f) => s + (f.amountMl ?? 0), 0);
-  const todayBfCount = todayFeeds.filter((f) => f.mode === 'breast').length;
-  const todayNappies = nappies.filter((n) => getLocalDateKey(n.timestampUtc) === todayPrefix);
+  function openEditor(item: TimelineItem) {
+    if (item.rawSleep) setEditingSleep(item.rawSleep);
+    else if (item.rawFeed) setEditingFeed(item.rawFeed);
+    else if (item.rawNappy) setEditingNappy(item.rawNappy);
+  }
 
-  // Latest growth + percentiles calculated at measurement date (zero age drift)
+  // Growth calculations (measurement-date accurate, zero drift)
   const sortedGrowths = [...growths].sort((a, b) => a.date.localeCompare(b.date));
   const latestGrowth = sortedGrowths[sortedGrowths.length - 1];
   const ageAtLatestGrowth = latestGrowth
     ? getChildAgeInfo(activeChild, new Date(`${latestGrowth.date}T00:00:00Z`)).correctedMonths
     : age.correctedMonths;
-  const weightPct = latestGrowth?.weightKg
-    ? calculatePercentile('weight', activeChild.sex, ageAtLatestGrowth, latestGrowth.weightKg)
-    : null;
-  const lengthPct = latestGrowth?.lengthCm
-    ? calculatePercentile('length', activeChild.sex, ageAtLatestGrowth, latestGrowth.lengthCm)
-    : null;
-  const headPct = latestGrowth?.headCm
-    ? calculatePercentile('head', activeChild.sex, ageAtLatestGrowth, latestGrowth.headCm)
-    : null;
-
-  const revisitFoods = getFoodRevisitRecommendations(foods, todayPrefix);
-  const sortedEpisodes = useMemo(
-    () => [...sicknesses].sort((a, b) => Date.parse(b.startedAtUtc) - Date.parse(a.startedAtUtc)),
-    [sicknesses]
-  );
-  const activeEpisode = sortedEpisodes[0];
-
-  useEffect(() => {
-    let active = true;
-    let createdUrls: string[] = [];
-    if (!activeEpisode) {
-      setEpisodePhotos([]);
-      return;
-    }
-    void loadEpisodePhotos(activeEpisode.id).then((list) => {
-      if (!active) return;
-      const withUrls = list.map((p) => {
-        if (p.blob) {
-          const url = URL.createObjectURL(p.blob);
-          createdUrls.push(url);
-          return { ...p, previewUrl: url };
-        }
-        return { ...p, previewUrl: p.dataUrl ?? '' };
-      });
-      setEpisodePhotos(withUrls);
-    });
-    return () => {
-      active = false;
-      for (const u of createdUrls) URL.revokeObjectURL(u);
-    };
-  }, [activeEpisode, loadEpisodePhotos]);
-
-  const episodeTemps = useMemo(
-    () =>
-      [...temperatures]
-        .filter((t) => !activeEpisode || !t.episodeId || t.episodeId === activeEpisode.id)
-        .sort((a, b) => Date.parse(b.timestampUtc) - Date.parse(a.timestampUtc)),
-    [temperatures, activeEpisode]
-  );
-  const recentRoutineLogs = useMemo(
-    () => [...routineLogs].sort((a, b) => Date.parse(b.timestampUtc) - Date.parse(a.timestampUtc)),
-    [routineLogs]
-  );
-
-  // Daily trend buckets (7d or 30d) for Sleep hours, Feed count, and Poop count
-  const dailyTrend = useMemo(() => {
-    const days: { dateKey: string; label: string; sleepHrs: number; feeds: number; poops: number }[] = [];
-    const byKey = new Map<string, { dateKey: string; label: string; sleepHrs: number; feeds: number; poops: number }>();
-    for (let i = trendRange - 1; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000);
-      const key = getLocalDateKey(d);
-      const bucket = {
-        dateKey: key,
-        label: d.toLocaleDateString([], { weekday: 'short' }).slice(0, 2),
-        sleepHrs: 0,
-        feeds: 0,
-        poops: 0
-      };
-      days.push(bucket);
-      byKey.set(key, bucket);
-    }
-    const cutoffMs = Date.now() - (trendRange + 1) * 86400000;
-    for (const s of sleeps) {
-      if (!s.endUtc || Date.parse(s.startUtc) < cutoffMs) continue;
-      const b = byKey.get(getLocalDateKey(s.startUtc));
-      if (b) b.sleepHrs += diffMinutesUtc(s.startUtc, s.endUtc) / 60;
-    }
-    for (const f of feeds) {
-      if (Date.parse(f.startUtc) < cutoffMs) continue;
-      const b = byKey.get(getLocalDateKey(f.startUtc));
-      if (b) b.feeds += 1;
-    }
-    for (const n of nappies) {
-      if (!n.hasPoop || Date.parse(n.timestampUtc) < cutoffMs) continue;
-      const b = byKey.get(getLocalDateKey(n.timestampUtc));
-      if (b) b.poops += 1;
-    }
-    return days;
-  }, [sleeps, feeds, nappies, trendRange]);
-
-  const sortedSleeps = useMemo(
-    () => [...sleeps].sort((a, b) => Date.parse(b.startUtc) - Date.parse(a.startUtc)),
-    [sleeps]
-  );
-  const sortedFeeds = useMemo(
-    () => [...feeds].sort((a, b) => Date.parse(b.startUtc) - Date.parse(a.startUtc)),
-    [feeds]
-  );
-  const sortedNappies = useMemo(
-    () => [...nappies].sort((a, b) => Date.parse(b.timestampUtc) - Date.parse(a.timestampUtc)),
-    [nappies]
-  );
-
-  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !activeEpisode) return;
-    try {
-      const blob = await compressImageToBlob(file);
-      await addSicknessPhoto(activeEpisode.id, photoCaption.trim() || 'Symptom photo', blob);
-      const list = await loadEpisodePhotos(activeEpisode.id);
-      setEpisodePhotos(list.map((p) => ({ ...p, previewUrl: p.blob ? URL.createObjectURL(p.blob) : (p.dataUrl ?? '') })));
-      setPhotoCaption('');
-    } finally {
-      e.target.value = '';
-    }
-  }
+  const weightPct = latestGrowth?.weightKg ? calculatePercentile('weight', activeChild.sex, ageAtLatestGrowth, latestGrowth.weightKg) : null;
+  const lengthPct = latestGrowth?.lengthCm ? calculatePercentile('length', activeChild.sex, ageAtLatestGrowth, latestGrowth.lengthCm) : null;
+  const headPct = latestGrowth?.headCm ? calculatePercentile('head', activeChild.sex, ageAtLatestGrowth, latestGrowth.headCm) : null;
 
   return (
     <div className="space-y-3.5 text-[13px]">
-      {/* Sub-navigation pills */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        {subs.map((s) => (
+      {/* Category Filter Strip */}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {([
+          { id: 'all', label: 'All' },
+          { id: 'sleep', label: 'Sleep' },
+          { id: 'feeds', label: 'Feeds' },
+          { id: 'nappies', label: 'Nappies' },
+          { id: 'solids', label: 'Solids' },
+          { id: 'growth', label: 'Growth' }
+        ] as const).map((c) => (
           <button
-            key={s.id}
+            key={c.id}
             type="button"
-            onClick={() => setSub(s.id)}
-            className="btn-press px-3.5 py-2 rounded-full font-medium shrink-0 min-h-[44px]"
+            onClick={() => {
+              setFilter(c.id);
+              setSelectedItem(null);
+            }}
+            className="btn-press px-3.5 py-2 rounded-full font-semibold shrink-0 min-h-[40px]"
             style={
-              sub === s.id
-                ? { backgroundColor: 'var(--sleep)', color: '#ffffff' }
+              filter === c.id
+                ? { backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }
                 : { backgroundColor: 'var(--card)', border: '1px solid var(--border)', color: 'var(--muted)' }
             }
           >
-            {s.label}
+            {c.label}
           </button>
         ))}
       </div>
 
-      {/* TRENDS */}
-      {sub === 'trends' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 tabular">
-            <div className="surface-card rounded-2xl p-3.5">
-              <div style={{ color: 'var(--muted)' }}>Today&apos;s Feeds</div>
-              <div className="text-lg font-bold mt-1" style={{ color: 'var(--feed)' }}>
-                {todayFormulaMl} mL {todayBfCount > 0 ? `+ ${todayBfCount} BF` : ''}
-              </div>
-              <div className="mt-0.5" style={{ color: 'var(--muted)' }}>{todayFeeds.length} sessions</div>
-            </div>
-            <div className="surface-card rounded-2xl p-3.5">
-              <div style={{ color: 'var(--muted)' }}>Today&apos;s Nappies</div>
-              <div className="text-lg font-bold mt-1" style={{ color: 'var(--nappy)' }}>
-                {todayNappies.filter((n) => n.wet !== 'none').length} Wet · {todayNappies.filter((n) => n.hasPoop).length} Poop
-              </div>
-              <div className="mt-0.5" style={{ color: 'var(--muted)' }}>{nappies.length} total logged</div>
-            </div>
-          </div>
-
-          {/* 7d / 30d Sleep, Feed & Poop Trend Chart */}
-          <div className="surface-card rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[14px] font-semibold">Sleep, Feed &amp; Poop Trends</div>
-                <div className="tabular" style={{ color: 'var(--muted)' }}>
-                  Avg {(dailyTrend.reduce((a, d) => a + d.sleepHrs, 0) / dailyTrend.length).toFixed(1)}h sleep ·{' '}
-                  {(dailyTrend.reduce((a, d) => a + d.feeds, 0) / dailyTrend.length).toFixed(1)} feeds ·{' '}
-                  {(dailyTrend.reduce((a, d) => a + d.poops, 0) / dailyTrend.length).toFixed(1)} poops/day
-                </div>
-              </div>
-              <div className="flex gap-1">
-                {([7, 30] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setTrendRange(r)}
-                    className="px-2.5 py-1 rounded-lg font-medium min-h-[40px]"
-                    style={trendRange === r ? { backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' } : { color: 'var(--muted)' }}
-                  >
-                    {r}d
-                  </button>
-                ))}
-              </div>
-            </div>
-            <svg viewBox="0 0 320 96" className="w-full" role="img" aria-label="Sleep hours trend chart">
-              {(() => {
-                const maxH = Math.max(16, ...dailyTrend.map((d) => d.sleepHrs));
-                const step = 280 / Math.max(1, dailyTrend.length - 1);
-                const pts = dailyTrend
-                  .map((d, idx) => `${(24 + idx * step).toFixed(1)},${(76 - (d.sleepHrs / maxH) * 62).toFixed(1)}`)
-                  .join(' ');
-                return (
-                  <>
-                    <polyline fill="none" stroke="var(--sleep)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" points={pts} />
-                    {dailyTrend.map((d, idx) => {
-                      const x = 24 + idx * step;
-                      const y = 76 - (d.sleepHrs / maxH) * 62;
-                      return (
-                        <g key={d.dateKey}>
-                          {trendRange === 7 && <circle cx={x} cy={y} r="3.5" fill="var(--sleep)" />}
-                          {(trendRange === 7 || idx % 6 === 0 || idx === dailyTrend.length - 1) && (
-                            <text x={x} y="92" textAnchor="middle" fill="var(--muted)" fontSize="11">
-                              {trendRange === 7 ? d.label : d.dateKey.slice(5)}
-                            </text>
-                          )}
-                        </g>
-                      );
-                    })}
-                  </>
-                );
-              })()}
-            </svg>
-          </div>
-
-          <div className="surface-card rounded-2xl p-3.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="text-[14px] font-semibold">Sleep History ({sortedSleeps.length})</div>
-              <span style={{ color: 'var(--muted)' }}>Newest first</span>
-            </div>
-            <div className="space-y-1.5 tabular">
-              {sortedSleeps.slice(0, historyLimit).map((s) => (
-                <div key={s.id} className="flex items-center justify-between gap-2 py-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
-                  <span className="capitalize font-medium">{s.kind} · {getLocalDateKey(s.startUtc)} {formatLocalTime(s.startUtc)}</span>
-                  <div className="flex items-center gap-1.5">
-                    <span style={{ color: 'var(--sleep)' }}>
-                      {s.endUtc ? formatDurationMinutes(diffMinutesUtc(s.startUtc, s.endUtc)) : 'Running'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const curMins = s.endUtc ? diffMinutesUtc(s.startUtc, s.endUtc) : 60;
-                        const val = window.prompt('Edit sleep duration in minutes:', String(curMins));
-                        if (val && !Number.isNaN(Number(val)) && Number(val) > 0) {
-                          const newEnd = new Date(Date.parse(s.startUtc) + Number(val) * 60000).toISOString();
-                          void updateSleep(s.id, { endUtc: newEnd });
-                        }
-                      }}
-                      className="px-2 py-1 rounded-lg surface-subtle text-[13px] min-h-[40px]"
-                      style={{ color: 'var(--muted)' }}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteSleep(s.id)}
-                      className="px-2 py-1 rounded-lg surface-subtle text-[13px] min-h-[40px]"
-                      style={{ color: 'var(--muted)' }}
-                    >
-                      Del
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {sortedSleeps.length > historyLimit && (
-              <button
-                type="button"
-                onClick={() => setHistoryLimit((n) => n + 20)}
-                className="btn-press w-full py-2.5 rounded-xl surface-subtle font-medium min-h-[44px]"
-              >
-                Load more ({sortedSleeps.length - historyLimit} remaining)
-              </button>
-            )}
-          </div>
-
-          <div className="surface-card rounded-2xl p-3.5 space-y-2">
-            <div className="text-[14px] font-semibold">Recent Feeds ({sortedFeeds.length}) &amp; Nappies ({sortedNappies.length})</div>
-            <div className="space-y-1.5 tabular">
-              {sortedFeeds.slice(0, 6).map((f) => (
-                <div key={f.id} className="flex items-center justify-between gap-2 py-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
-                  <span className="capitalize">{f.mode}{f.amountMl ? ` · ${f.amountMl} mL` : f.side ? ` (${f.side})` : ''} · {formatLocalTime(f.startUtc)}</span>
-                  <div className="flex items-center gap-1.5">
-                    {f.mode !== 'breast' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const val = window.prompt('Edit volume (mL):', String(f.amountMl ?? 150));
-                          if (val && !Number.isNaN(Number(val)) && Number(val) > 0) {
-                            void updateFeed(f.id, { amountMl: Number(val) });
-                          }
-                        }}
-                        className="px-2 py-1 rounded-lg surface-subtle min-h-[40px]"
-                        style={{ color: 'var(--muted)' }}
-                      >
-                        Edit
-                      </button>
-                    )}
-                    <button type="button" onClick={() => deleteFeed(f.id)} className="px-2 py-1 rounded-lg surface-subtle min-h-[40px]" style={{ color: 'var(--muted)' }}>
-                      Del
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {sortedNappies.slice(0, 6).map((n) => (
-                <div key={n.id} className="flex items-center justify-between gap-2 py-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
-                  <span className="capitalize">Wet: {n.wet}{n.hasPoop ? ` · Poop (${n.poopColor ?? ''}, ${n.poopConsistency ?? ''})` : ''} · {formatLocalTime(n.timestampUtc)}</span>
-                  <button type="button" onClick={() => deleteNappy(n.id)} className="px-2 py-1 rounded-lg surface-subtle min-h-[40px]" style={{ color: 'var(--muted)' }}>
-                    Del
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* NAPPIES */}
-      {sub === 'nappies' && (
-        <div className="space-y-3">
-          <div className="surface-card rounded-2xl p-3.5 space-y-3">
-            <h2 className="text-[14px] font-semibold">Log Nappy</h2>
-            <div>
-              <div className="mb-1.5" style={{ color: 'var(--muted)' }}>Wet (Pee)</div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {(['none', 'light', 'normal', 'heavy'] as WetLevel[]).map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => setWet(w)}
-                    className="py-2 rounded-xl font-medium capitalize min-h-[44px]"
-                    style={
-                      wet === w
-                        ? { backgroundColor: 'var(--nappy-bg)', color: 'var(--nappy)', border: '1px solid var(--nappy)' }
-                        : { backgroundColor: 'var(--card-2)' }
-                    }
-                  >
-                    {w}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="font-medium">Includes Poop?</span>
-              <button
-                type="button"
-                onClick={() => setHasPoop((p) => !p)}
-                className="px-3.5 py-2 rounded-xl font-semibold min-h-[44px]"
-                style={
-                  hasPoop
-                    ? { backgroundColor: 'var(--feed-bg)', color: 'var(--feed)' }
-                    : { backgroundColor: 'var(--card-2)', color: 'var(--muted)' }
-                }
-              >
-                {hasPoop ? 'Yes' : 'No'}
-              </button>
-            </div>
-
-            {hasPoop && (
-              <>
-                <div>
-                  <div className="mb-1.5" style={{ color: 'var(--muted)' }}>Consistency</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['watery', 'runny', 'mushy', 'soft', 'firm', 'hard'] as PoopConsistency[]).map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setPoopConsistency(c)}
-                        className="py-2 rounded-xl font-medium capitalize min-h-[44px]"
-                        style={
-                          poopConsistency === c
-                            ? { backgroundColor: 'var(--feed-bg)', color: 'var(--feed)', border: '1px solid var(--feed)' }
-                            : { backgroundColor: 'var(--card-2)' }
-                        }
-                      >
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5" style={{ color: 'var(--muted)' }}>Colour (swatch + label)</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {POOP_COLORS.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => setPoopColor(c.id)}
-                        className="px-2.5 py-2 rounded-xl flex items-center gap-1.5 font-medium min-h-[44px]"
-                        style={
-                          poopColor === c.id
-                            ? { backgroundColor: 'var(--card-2)', border: '1.5px solid var(--text)' }
-                            : { backgroundColor: 'var(--card-2)', opacity: 0.85 }
-                        }
-                      >
-                        <span className="w-3.5 h-3.5 rounded-full border border-white/25" style={{ backgroundColor: c.hex }} />
-                        <span>{c.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5" style={{ color: 'var(--muted)' }}>Size</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['small', 'medium', 'large'] as PoopSize[]).map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => setPoopSize(sz)}
-                        className="py-2 rounded-xl font-medium capitalize min-h-[44px]"
-                        style={
-                          poopSize === sz
-                            ? { backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)', border: '1px solid var(--sleep)' }
-                            : { backgroundColor: 'var(--card-2)' }
-                        }
-                      >
-                        {sz}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                addNappy({
-                  wet,
-                  hasPoop,
-                  poopConsistency: hasPoop ? poopConsistency : undefined,
-                  poopColor: hasPoop ? poopColor : undefined,
-                  poopSize: hasPoop ? poopSize : undefined
-                })
-              }
-              className="btn-press w-full py-3 rounded-xl font-semibold text-[14px] min-h-[46px]"
-              style={{ backgroundColor: 'var(--nappy)', color: '#111318' }}
-            >
-              Save Nappy
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* GROWTH */}
-      {sub === 'growth' && (
+      {/* GROWTH VIEW (WHO / CDC Blue Book Curve + Log Measurement) */}
+      {filter === 'growth' ? (
         <div className="space-y-3">
           <div className="grid grid-cols-3 gap-2 tabular text-center">
             <div className="surface-card rounded-2xl p-3">
@@ -570,7 +287,6 @@ export function TrackTab({ initialSub = 'trends' }: { initialSub?: string }) {
             </div>
           </div>
 
-          {/* WHO/CDC Reference Curve SVG (Weight / Length / Head) */}
           <div className="surface-card rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[14px] font-semibold capitalize">{growthMetric}-for-Age (AU Blue Book)</span>
@@ -609,13 +325,9 @@ export function TrackTab({ initialSub = 'trends' }: { initialSub?: string }) {
                     .map((g) => {
                       const gMonths = getChildAgeInfo(activeChild, new Date(`${g.date}T00:00:00Z`)).correctedMonths;
                       return (
-                        <circle
-                          key={g.id}
-                          cx={toX(Math.min(maxM, gMonths))}
-                          cy={toY(valOf(g)!)}
-                          r="4.5"
-                          fill="var(--nappy)"
-                        />
+                        <circle key={g.id} cx={toX(Math.min(maxM, gMonths))} cy={toY(valOf(g)!)} r="5" fill="var(--nappy)">
+                          <title>{`${g.date}: ${valOf(g)}`}</title>
+                        </circle>
                       );
                     })}
                 </svg>
@@ -628,7 +340,7 @@ export function TrackTab({ initialSub = 'trends' }: { initialSub?: string }) {
               e.preventDefault();
               if (!wKg && !lCm && !hCm) return;
               await addGrowth({
-                date: growthDate || todayPrefix,
+                date: growthDate || getLocalDateKey(),
                 weightKg: wKg ? Number(wKg) : undefined,
                 lengthCm: lCm ? Number(lCm) : undefined,
                 headCm: hCm ? Number(hCm) : undefined
@@ -640,7 +352,7 @@ export function TrackTab({ initialSub = 'trends' }: { initialSub?: string }) {
             className="surface-card rounded-2xl p-3.5 space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="text-[14px] font-semibold">Add Measurement</div>
+              <div className="text-[14px] font-semibold">Log Measurement</div>
               <input type="date" value={growthDate} onChange={(e) => setGrowthDate(e.target.value)} aria-label="Measurement date" className="px-2.5 py-1.5 rounded-xl surface-subtle tabular min-h-[40px]" />
             </div>
             <div className="grid grid-cols-3 gap-2 tabular">
@@ -648,295 +360,342 @@ export function TrackTab({ initialSub = 'trends' }: { initialSub?: string }) {
               <input type="number" step="0.1" value={lCm} onChange={(e) => setLCm(e.target.value)} placeholder="Length cm" className="px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
               <input type="number" step="0.1" value={hCm} onChange={(e) => setHCm(e.target.value)} placeholder="Head cm" className="px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
             </div>
-            <button type="submit" className="btn-press w-full py-2.5 rounded-xl font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--nappy)', color: '#111318' }}>
+            <button type="submit" className="btn-press w-full py-3 rounded-full font-bold min-h-[46px]" style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}>
               Save Growth Record
             </button>
           </form>
         </div>
-      )}
+      ) : (
+        <>
+          {/* Day / Week / List / Summary Segmented Bar (Huckleberry Screenshot 6) */}
+          <div className="grid grid-cols-4 rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+            {(['day', 'week', 'list', 'summary'] as ReportView[]).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => {
+                  setView(v);
+                  setSelectedItem(null);
+                }}
+                className="py-2.5 font-semibold capitalize min-h-[44px]"
+                style={
+                  view === v
+                    ? { backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }
+                    : { backgroundColor: 'var(--card)', color: 'var(--text)' }
+                }
+              >
+                {v}
+              </button>
+            ))}
+          </div>
 
-      {/* FOOD REACTIONS */}
-      {sub === 'food' && (
-        <div className="space-y-3">
-          {revisitFoods.length > 0 && (
-            <div className="rounded-2xl p-3.5 space-y-1" style={{ backgroundColor: 'var(--warn-bg)', border: '1px solid var(--warn)' }}>
-              <div className="font-semibold" style={{ color: 'var(--warn)' }}>Recommended to Revisit</div>
-              <div>
-                {revisitFoods.map((f) => `${f.foodName} (last rated ${f.rating}/5)`).join(', ')}
+          {/* Horizontal Calendar Week Strip (Screenshot 6) */}
+          <div className="surface-card rounded-2xl p-2.5 space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, -7))} aria-label="Previous week" className="btn-press w-9 h-9 rounded-full flex items-center justify-center surface-subtle">
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-semibold text-[14px]">{selectedMonthLabel}</span>
+              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, 7))} aria-label="Next week" className="btn-press w-9 h-9 rounded-full flex items-center justify-center surface-subtle">
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-7 gap-1 text-center tabular">
+              {weekDays.map((d) => {
+                const active = d.dateKey === selectedDate;
+                return (
+                  <button
+                    key={d.dateKey}
+                    type="button"
+                    onClick={() => setSelectedDate(d.dateKey)}
+                    className="btn-press flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[52px]"
+                  >
+                    <span className="text-[11px]" style={{ color: 'var(--muted)' }}>{d.weekday}</span>
+                    <span
+                      className="w-8 h-8 mt-0.5 rounded-full flex items-center justify-center font-bold text-[13px]"
+                      style={active ? { backgroundColor: 'var(--text)', color: 'var(--bg)' } : undefined}
+                    >
+                      {d.dayNum}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Tapped Block Detail Callout */}
+          {selectedItem && (
+            <div className="surface-card rounded-2xl p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-semibold text-[14px] truncate">{selectedItem.title}</div>
+                <div className="truncate" style={{ color: 'var(--muted)' }}>{selectedItem.detail}</div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(selectedItem.rawSleep || selectedItem.rawFeed || selectedItem.rawNappy) && (
+                  <button
+                    type="button"
+                    onClick={() => openEditor(selectedItem)}
+                    className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold flex items-center gap-1 min-h-[40px]"
+                    style={{ color: 'var(--sleep)' }}
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </button>
+                )}
+                <button type="button" onClick={() => setSelectedItem(null)} className="px-2 py-2 min-h-[40px]" style={{ color: 'var(--muted)' }}>
+                  Close
+                </button>
               </div>
             </div>
           )}
 
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!foodName.trim()) return;
-              await addFoodEntry({
-                foodName: foodName.trim(),
-                dateTried: todayPrefix,
-                rating: foodRating,
-                reaction: foodReaction,
-                notes: foodNotes.trim() || undefined,
-                revisitAfterDays: foodRating <= 3 && foodReaction !== 'allergy' ? 7 : undefined
-              });
-              setFoodName('');
-              setFoodNotes('');
-            }}
-            className="surface-card rounded-2xl p-3.5 space-y-2.5"
-          >
-            <div className="text-[14px] font-semibold">Log Food &amp; Reaction</div>
-            <input required value={foodName} onChange={(e) => setFoodName(e.target.value)} placeholder="Food name (e.g. Avocado, Egg)" className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]" />
-            <div className="flex items-center justify-between gap-2">
-              <span style={{ color: 'var(--muted)' }}>Like rating:</span>
-              <div className="flex gap-1.5 tabular">
-                {([1, 2, 3, 4, 5] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setFoodRating(r)}
-                    className="w-10 h-10 rounded-xl font-semibold"
-                    style={foodRating === r ? { backgroundColor: 'var(--sleep)', color: '#fff' } : { backgroundColor: 'var(--card-2)' }}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['none', 'sensitivity', 'allergy'] as FoodReactionType[]).map((rx) => (
-                <button
-                  key={rx}
-                  type="button"
-                  onClick={() => setFoodReaction(rx)}
-                  className="py-2 rounded-xl font-medium capitalize min-h-[44px]"
-                  style={
-                    foodReaction === rx
-                      ? { backgroundColor: rx === 'none' ? 'var(--nappy-bg)' : 'var(--alert-bg)', color: rx === 'none' ? 'var(--nappy)' : 'var(--alert)' }
-                      : { backgroundColor: 'var(--card-2)' }
-                  }
-                >
-                  {rx}
-                </button>
-              ))}
-            </div>
-            <input value={foodNotes} onChange={(e) => setFoodNotes(e.target.value)} placeholder="Notes (optional)" className="w-full px-3 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
-            <button type="submit" className="btn-press w-full py-2.5 rounded-xl font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--sleep)', color: '#fff' }}>
-              Save Food Entry
-            </button>
-          </form>
-
-          <div className="space-y-2">
-            {foods.slice(0, 30).map((f) => (
-              <div key={f.id} className="surface-card rounded-2xl p-3.5 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-semibold text-[14px] truncate">{f.foodName}</div>
-                  <div style={{ color: f.reaction === 'none' ? 'var(--muted)' : 'var(--alert)' }}>
-                    {f.reaction === 'none' ? 'No reaction' : `Flagged: ${f.reaction}`} {f.notes ? `· ${f.notes}` : ''}
+          {/* VIEW 1: DAY VERTICAL TIMELINE (Screenshot 6) */}
+          {view === 'day' && (
+            <div className="space-y-3">
+              {/* Day Totals Strip */}
+              <div className="grid grid-cols-3 gap-2 tabular text-center">
+                <div className="surface-card rounded-2xl p-2.5">
+                  <div style={{ color: 'var(--muted)' }}>Sleep</div>
+                  <div className="font-bold text-[15px] mt-0.5" style={{ color: 'var(--sleep)' }}>
+                    {formatDurationMinutes(weekStats.selected.sleepMins)}
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="px-2.5 py-1 rounded-full font-semibold tabular" style={{ backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }}>
-                    {f.rating} / 5
-                  </span>
-                  <button type="button" onClick={() => deleteFood(f.id)} className="px-2 py-1 rounded-lg surface-subtle min-h-[40px]" style={{ color: 'var(--muted)' }}>
-                    Del
-                  </button>
+                <div className="surface-card rounded-2xl p-2.5">
+                  <div style={{ color: 'var(--muted)' }}>Feeds</div>
+                  <div className="font-bold text-[15px] mt-0.5" style={{ color: 'var(--feed)' }}>
+                    {weekStats.selected.feeds}{weekStats.selected.formulaMl > 0 ? ` · ${weekStats.selected.formulaMl}mL` : ''}
+                  </div>
+                </div>
+                <div className="surface-card rounded-2xl p-2.5">
+                  <div style={{ color: 'var(--muted)' }}>Nappies</div>
+                  <div className="font-bold text-[15px] mt-0.5" style={{ color: 'var(--nappy)' }}>
+                    {weekStats.selected.wet}W · {weekStats.selected.poo}P
+                  </div>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {/* SICKNESS & DOCTOR GALLERY */}
-      {sub === 'sickness' && (
-        <div className="space-y-3">
-          {activeEpisode && (
-            <div className="surface-card rounded-2xl p-3.5 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-[14px]">{activeEpisode.title}</div>
-                  <div style={{ color: 'var(--muted)' }}>{activeEpisode.notes ?? 'Active episode'}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDoctorOpen(true)}
-                  className="btn-press px-3 py-2 rounded-xl font-semibold flex items-center gap-1.5 min-h-[44px]"
-                  style={{ backgroundColor: 'var(--sleep)', color: '#ffffff' }}
-                >
-                  <Stethoscope className="w-4 h-4" aria-hidden="true" /> Doctor View
-                </button>
+              <div className="surface-card rounded-2xl p-3.5 space-y-2">
+                <div className="font-semibold text-[14px]">{selectedFullLabel}</div>
+                {dayItems.length === 0 ? (
+                  <div className="py-8 text-center" style={{ color: 'var(--muted)' }}>
+                    No entries logged for this day.
+                  </div>
+                ) : (
+                  <div className="relative" style={{ height: '672px' }}>
+                    {/* Hourly grid lines (0:00 to 23:00, 28px/hour) */}
+                    {Array.from({ length: 24 }, (_, hr) => (
+                      <div
+                        key={hr}
+                        className="absolute left-0 right-0 flex items-center"
+                        style={{ top: `${hr * 28}px`, height: '28px' }}
+                      >
+                        <span className="w-11 text-[11px] tabular shrink-0" style={{ color: 'var(--muted)' }}>
+                          {hr === 0 ? '12am' : hr < 12 ? `${hr}am` : hr === 12 ? '12pm' : `${hr - 12}pm`}
+                        </span>
+                        <div className="flex-1 border-t" style={{ borderColor: 'var(--border)' }} />
+                      </div>
+                    ))}
+
+                    {/* Activity Bars (tappable!) */}
+                    {dayItems.map((item) => {
+                      const topPx = (item.startMinOfDay / 60) * 28;
+                      const heightPx = Math.max(22, (Math.min(item.durationMins, 720) / 60) * 28);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setSelectedItem(item)}
+                          className="btn-press absolute left-12 right-1 rounded-lg px-2.5 flex items-center justify-between gap-2 text-left overflow-hidden"
+                          style={{
+                            top: `${topPx}px`,
+                            height: `${heightPx}px`,
+                            backgroundColor: item.color,
+                            color: item.textColor
+                          }}
+                        >
+                          <span className="font-semibold text-[12px] truncate">{item.title}</span>
+                          <span className="text-[11px] font-medium tabular shrink-0">{formatLocalTime(item.startUtc)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+            </div>
+          )}
 
-              {/* Log Temperature */}
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  step="0.1"
-                  value={tempInput}
-                  onChange={(e) => setTempInput(e.target.value)}
-                  aria-label="Temperature in Celsius"
-                  className="w-28 px-3 py-2 rounded-xl surface-subtle tabular min-h-[44px]"
-                />
-                <button
-                  type="button"
-                  onClick={() => addTemperature(Number(tempInput) || 37.5, activeEpisode.id)}
-                  className="btn-press flex-1 py-2 rounded-xl font-semibold min-h-[44px]"
-                  style={{ backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' }}
-                >
-                  Log Temp (°C)
-                </button>
+          {/* VIEW 2: WEEK PATTERN GRID (Each Day as 1 Row) */}
+          {view === 'week' && (
+            <div className="surface-card rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[14px]">Week Pattern (Tap any block)</span>
+                <span className="text-[12px] tabular" style={{ color: 'var(--muted)' }}>12am · 6am · 12pm · 6pm</span>
               </div>
-
-              {/* Upload Compressed Photo */}
-              <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                <input
-                  value={photoCaption}
-                  onChange={(e) => setPhotoCaption(e.target.value)}
-                  placeholder="Photo caption (e.g. Torso rash Day 2)"
-                  className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]"
-                />
-                <label className="btn-press w-full py-2.5 rounded-xl surface-subtle font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px]">
-                  <Camera className="w-4 h-4" aria-hidden="true" />
-                  <span>Add Photo for Doctor Gallery</span>
-                  <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-                </label>
+              <div className="space-y-2">
+                {weekDays.map((d) => {
+                  const rowItems = allItems.filter((i) => i.dateKey === d.dateKey);
+                  return (
+                    <div key={d.dateKey} className="flex items-center gap-2">
+                      <span className="w-12 text-[12px] font-medium tabular shrink-0" style={{ color: 'var(--muted)' }}>
+                        {d.weekday} {d.dayNum}
+                      </span>
+                      <div className="flex-1 h-8 rounded-lg surface-subtle relative overflow-hidden">
+                        {rowItems.map((it) => {
+                          const leftPct = (it.startMinOfDay / 1440) * 100;
+                          const widthPct = Math.max(2.5, (Math.min(it.durationMins, 600) / 1440) * 100);
+                          return (
+                            <button
+                              key={it.id}
+                              type="button"
+                              aria-label={`${it.title} at ${formatLocalTime(it.startUtc)}`}
+                              onClick={() => setSelectedItem(it)}
+                              className="absolute top-1 bottom-1 rounded"
+                              style={{ left: `${leftPct}%`, width: `${widthPct}%`, backgroundColor: it.color }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
+            </div>
+          )}
 
-              {episodePhotos.length > 0 && (
-                <div className="grid grid-cols-2 gap-2">
-                  {episodePhotos.map((p) => (
-                    <div key={p.id} className="surface-subtle rounded-xl p-2 space-y-1">
-                      <img src={p.previewUrl} alt={p.caption} className="w-full h-24 object-cover rounded-lg" />
-                      <div className="font-medium truncate">{p.caption}</div>
+          {/* VIEW 3: LIST (Chronological Paginated) */}
+          {view === 'list' && (
+            <div className="surface-card rounded-2xl p-3.5 space-y-2">
+              <div className="font-semibold text-[14px]">History ({allItems.length})</div>
+              {allItems.length === 0 ? (
+                <div className="py-6 text-center" style={{ color: 'var(--muted)' }}>No logs found for this filter.</div>
+              ) : (
+                <div className="space-y-1.5">
+                  {allItems.slice(0, listLimit).map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 py-2 border-b"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openEditor(item)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left min-h-[44px]"
+                      >
+                        <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{item.title}</div>
+                          <div className="text-[12px] tabular truncate" style={{ color: 'var(--muted)' }}>
+                            {item.dateKey} · {item.detail}
+                          </div>
+                        </div>
+                      </button>
+                      {item.category === 'solids' && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteFood(item.id)}
+                          className="px-2.5 py-1.5 rounded-lg surface-subtle min-h-[40px]"
+                          style={{ color: 'var(--muted)' }}
+                        >
+                          Del
+                        </button>
+                      )}
                     </div>
                   ))}
+                  {allItems.length > listLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setListLimit((n) => n + 25)}
+                      className="btn-press w-full py-2.5 rounded-xl surface-subtle font-medium min-h-[44px]"
+                    >
+                      Load more ({allItems.length - listLimit} remaining)
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           )}
 
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!epTitle.trim()) return;
-              await addSicknessEpisode(epTitle.trim());
-              setEpTitle('');
-            }}
-            className="surface-card rounded-2xl p-3.5 flex gap-2"
-          >
-            <input value={epTitle} onChange={(e) => setEpTitle(e.target.value)} placeholder="New sickness / issue title..." className="flex-1 px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
-            <button type="submit" className="btn-press px-3.5 py-2 rounded-xl font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--sleep)', color: '#fff' }}>
-              <Plus className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* OPTIONAL PUMPING */}
-      {sub === 'pumping' && settings.pumpingEnabled && (
-        <div className="surface-card rounded-2xl p-3.5 space-y-3">
-          <div className="text-[14px] font-semibold">Pumping &amp; Freezer Milk Stash</div>
-          <div className="flex gap-2">
-            <input type="number" value={pumpMl} onChange={(e) => setPumpMl(e.target.value)} className="w-28 px-3 py-2 rounded-xl surface-subtle tabular min-h-[44px]" />
-            <select value={pumpSide} onChange={(e) => setPumpSide(e.target.value as BreastSide)} className="px-3 py-2 rounded-xl surface-subtle min-h-[44px]">
-              <option value="both">Both</option>
-              <option value="L">Left</option>
-              <option value="R">Right</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => addPumpingLog(Number(pumpMl) || 100, pumpSide, true)}
-              className="btn-press flex-1 py-2 rounded-xl font-semibold min-h-[44px]"
-              style={{ backgroundColor: 'var(--feed)', color: '#111318' }}
-            >
-              Log + Freeze
-            </button>
-          </div>
-          <div style={{ color: 'var(--muted)' }} className="tabular">
-            Total freezer stash logged: {pumpings.filter((p) => p.storedInFreezer).reduce((s, p) => s + p.amountMl, 0)} mL
-          </div>
-        </div>
-      )}
-
-      {/* DOCTOR VISIT SUMMARY MODAL */}
-      {doctorOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col p-4 overflow-y-auto" style={{ backgroundColor: 'var(--bg)' }} role="dialog" aria-modal="true" aria-label="Doctor Visit Summary">
-          <div className="max-w-md mx-auto w-full space-y-3.5 pb-10">
-            <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
-              <div>
-                <h2 className="text-base font-semibold">Doctor Visit Summary</h2>
-                <div style={{ color: 'var(--muted)' }}>{activeChild.name} · {age.label}</div>
-              </div>
-              <button type="button" onClick={() => setDoctorOpen(false)} className="btn-press px-3.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]">
-                Close
-              </button>
-            </div>
-
-            <div className="surface-card rounded-2xl p-3.5 space-y-2 tabular">
-              <div className="font-semibold text-[14px]">{activeEpisode?.title ?? 'Recent Summary'}</div>
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="surface-subtle rounded-xl p-2">
-                  <div style={{ color: 'var(--muted)' }}>Peak Temp</div>
-                  <div className="font-bold" style={{ color: 'var(--alert)' }}>
-                    {episodeTemps.length ? `${Math.max(...episodeTemps.map((t) => t.tempC)).toFixed(1)}°C` : '--'}
+          {/* VIEW 4: SUMMARY (7-Day Averages + Tappable Bar Chart) */}
+          {view === 'summary' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2 tabular text-center">
+                <div className="surface-card rounded-2xl p-3">
+                  <div style={{ color: 'var(--muted)' }}>7d Avg Sleep</div>
+                  <div className="font-bold text-[15px] mt-0.5" style={{ color: 'var(--sleep)' }}>
+                    {formatDurationMinutes(weekStats.avgSleepMins)}
                   </div>
                 </div>
-                <div className="surface-subtle rounded-xl p-2">
-                  <div style={{ color: 'var(--muted)' }}>Wet (Today)</div>
-                  <div className="font-bold">{todayNappies.filter((n) => n.wet !== 'none').length}</div>
+                <div className="surface-card rounded-2xl p-3">
+                  <div style={{ color: 'var(--muted)' }}>7d Avg Feeds</div>
+                  <div className="font-bold text-[15px] mt-0.5" style={{ color: 'var(--feed)' }}>
+                    {weekStats.avgFeeds} / day
+                  </div>
                 </div>
-                <div className="surface-subtle rounded-xl p-2">
-                  <div style={{ color: 'var(--muted)' }}>Weight</div>
-                  <div className="font-bold">{latestGrowth?.weightKg ?? '--'} kg</div>
+                <div className="surface-card rounded-2xl p-3">
+                  <div style={{ color: 'var(--muted)' }}>7d Avg Nappy</div>
+                  <div className="font-bold text-[15px] mt-0.5" style={{ color: 'var(--nappy)' }}>
+                    {weekStats.avgWet}W · {weekStats.avgPoo}P
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="surface-card rounded-2xl p-3.5 space-y-1.5">
-              <div className="font-semibold text-[14px]">Recent Medications &amp; Temperatures</div>
-              {episodeTemps.slice(0, 5).map((t) => (
-                <div key={t.id} className="flex justify-between tabular py-1 border-b" style={{ borderColor: 'var(--border)' }}>
-                  <span>Temp {t.tempC.toFixed(1)}°C</span>
-                  <span style={{ color: 'var(--muted)' }}>{formatLocalTime(t.timestampUtc)}</span>
+              {/* Tappable 7-Day Daily Totals Bar Chart */}
+              <div className="surface-card rounded-2xl p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[14px]">Daily Sleep Totals (Tap a bar)</span>
+                  <span className="text-[12px]" style={{ color: 'var(--muted)' }}>7 days</span>
                 </div>
-              ))}
-              {recentRoutineLogs.slice(0, 5).map((rl) => {
-                const rt = routines.find((r) => r.id === rl.routineId);
-                return (
-                  <div key={rl.id} className="flex justify-between tabular py-1 border-b" style={{ borderColor: 'var(--border)' }}>
-                    <span>{rt?.name ?? 'Routine'} ({rl.doseGiven ?? ''})</span>
-                    <span style={{ color: 'var(--muted)' }}>{formatLocalTime(rl.timestampUtc)}</span>
-                  </div>
-                );
-              })}
-            </div>
 
-            {episodePhotos.length > 0 && (
-              <div className="surface-card rounded-2xl p-3.5 space-y-2">
-                <div className="font-semibold text-[14px]">Episode Photo Gallery ({episodePhotos.length})</div>
-                <div className="grid grid-cols-2 gap-2">
-                  {episodePhotos.map((p) => (
-                    <div key={p.id} className="surface-subtle rounded-xl p-2 space-y-1">
-                      <img src={p.previewUrl} alt={p.caption} className="w-full h-28 object-cover rounded-lg" />
-                      <div className="font-medium truncate">{p.caption}</div>
+                {selectedSummaryDay && (() => {
+                  const row = weekStats.rows.find((r) => r.dateKey === selectedSummaryDay);
+                  if (!row) return null;
+                  return (
+                    <div className="surface-subtle rounded-xl p-2.5 tabular flex items-center justify-between text-[13px]">
+                      <span className="font-semibold">{row.label}</span>
+                      <span>
+                        {formatDurationMinutes(row.sleepMins)} sleep · {row.feeds} feeds · {row.wet}W/{row.poo}P
+                      </span>
                     </div>
-                  ))}
+                  );
+                })()}
+
+                <div className="grid grid-cols-7 gap-2 items-end h-32 pt-2">
+                  {weekStats.rows.map((r) => {
+                    const maxM = Math.max(720, ...weekStats.rows.map((x) => x.sleepMins));
+                    const pct = Math.max(8, Math.round((r.sleepMins / maxM) * 100));
+                    const active = selectedSummaryDay === r.dateKey;
+                    return (
+                      <button
+                        key={r.dateKey}
+                        type="button"
+                        onClick={() => setSelectedSummaryDay(r.dateKey)}
+                        className="flex flex-col items-center justify-end gap-1 h-full"
+                      >
+                        <div className="w-full flex-1 flex items-end">
+                          <div
+                            className="w-full rounded-t-lg transition-all"
+                            style={{
+                              height: `${pct}%`,
+                              backgroundColor: active ? 'var(--cta-save-bg)' : 'var(--tile-sleep-bg)'
+                            }}
+                          />
+                        </div>
+                        <span className="text-[11px] tabular" style={{ color: active ? 'var(--text)' : 'var(--muted)' }}>
+                          {r.label.split(' ')[0]}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="btn-press w-full py-3 rounded-xl font-semibold flex items-center justify-center gap-2 min-h-[46px]"
-              style={{ backgroundColor: 'var(--sleep)', color: '#ffffff' }}
-            >
-              <FileText className="w-4 h-4" aria-hidden="true" /> Print / Save Doctor PDF
-            </button>
-          </div>
-        </div>
+            </div>
+          )}
+        </>
       )}
+
+      {/* Reusable Edit Modals */}
+      <SleepModal open={Boolean(editingSleep)} editing={editingSleep} onClose={() => setEditingSleep(null)} />
+      <FeedModal open={Boolean(editingFeed)} editing={editingFeed} onClose={() => setEditingFeed(null)} />
+      <NappyModal open={Boolean(editingNappy)} editing={editingNappy} onClose={() => setEditingNappy(null)} />
     </div>
   );
 }

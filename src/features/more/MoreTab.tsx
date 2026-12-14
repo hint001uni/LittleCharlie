@@ -274,6 +274,25 @@ export function MoreTab() {
         )}
         <div className="flex items-center justify-between">
           <div>
+            <div className="font-medium">Predicted Schedule Format</div>
+            <div style={{ color: 'var(--muted)' }}>Clock time (10:15 AM) or countdown (in 25m)</div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              updateSettings({
+                predictionDisplay: (settings.predictionDisplay ?? 'clock') === 'clock' ? 'countdown' : 'clock'
+              })
+            }
+            className="btn-press px-3.5 py-2 rounded-full font-semibold min-h-[44px]"
+            style={{ backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }}
+          >
+            {(settings.predictionDisplay ?? 'clock') === 'clock' ? 'Clock' : 'Countdown'}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div>
             <div className="font-medium">Push Notifications</div>
             <div style={{ color: 'var(--muted)' }}>Alerts &amp; price drops (quiet 22:00 to 07:00)</div>
           </div>

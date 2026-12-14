@@ -1,17 +1,17 @@
 import { lazy, Suspense, useState } from 'react';
-import { Activity, Clock, Heart, Settings, ShoppingBag } from 'lucide-react';
+import { BarChart3, Heart, PlusCircle, Settings, ShoppingBag, X } from 'lucide-react';
 import { AppProvider, useApp } from '@/app/AppContext';
 import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { TodayTab } from '@/features/today/TodayTab';
 import type { AuState, Sex } from '@/types/models';
+import type { HealthSubTab } from '@/features/health/HealthTab';
 
-// Code-split secondary tabs so 3 AM app startup only downloads and parses TodayTab
 const TrackTab = lazy(() => import('@/features/track/TrackTab').then((m) => ({ default: m.TrackTab })));
 const HealthTab = lazy(() => import('@/features/health/HealthTab').then((m) => ({ default: m.HealthTab })));
 const ShopTab = lazy(() => import('@/features/shop/ShopTab').then((m) => ({ default: m.ShopTab })));
 const MoreTab = lazy(() => import('@/features/more/MoreTab').then((m) => ({ default: m.MoreTab })));
 
-type TabId = 'today' | 'track' | 'health' | 'shop' | 'more';
+type TabId = 'home' | 'reports' | 'health' | 'shop';
 
 function TabFallback() {
   return (
@@ -22,7 +22,7 @@ function TabFallback() {
 }
 
 function FirstRunSetup() {
-  const { addChild, cloudAuth, unlockFamilySync } = useApp();
+  const { addChild, cloudAuth, unlockFamilySync, showToast } = useApp();
   const [name, setName] = useState('Charlie');
   const [dob, setDob] = useState(getLocalDateKey());
   const [dueDate, setDueDate] = useState('');
@@ -30,13 +30,16 @@ function FirstRunSetup() {
   const [auState, setAuState] = useState<AuState>('SA');
   const [passphrase, setPassphrase] = useState('');
   const [err, setErr] = useState('');
+  const [notifGranted, setNotifGranted] = useState(
+    typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
 
   return (
-    <div className="min-h-screen flex flex-col justify-center max-w-[480px] mx-auto px-4 py-8 space-y-4 text-[13px]">
+    <div className="min-h-[100dvh] flex flex-col justify-center max-w-[480px] mx-auto px-4 py-8 space-y-4 text-[13px]">
       <div className="text-center space-y-1">
-        <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="LittleCharlie" className="w-16 h-16 rounded-2xl mx-auto shadow" />
+        <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="LittleCharlie" className="w-16 h-16 rounded-2xl mx-auto" />
         <h1 className="text-xl font-bold pt-1">Welcome to LittleCharlie</h1>
-        <p style={{ color: 'var(--muted)' }}>Add your child profile below, or unlock cloud sync if your partner already set it up.</p>
+        <p style={{ color: 'var(--muted)' }}>Create your child profile below, or unlock cloud sync if already set up on another phone.</p>
       </div>
 
       {cloudAuth.configured && !cloudAuth.signedIn && (
@@ -102,10 +105,26 @@ function FirstRunSetup() {
             ))}
           </select>
         </div>
+
+        {typeof Notification !== 'undefined' && !notifGranted && (
+          <button
+            type="button"
+            onClick={() => {
+              void Notification.requestPermission().then((p) => {
+                setNotifGranted(p === 'granted');
+                showToast(p === 'granted' ? 'Notifications enabled' : 'You can enable notifications later in Settings');
+              });
+            }}
+            className="btn-press w-full py-2.5 rounded-xl surface-subtle font-medium min-h-[44px]"
+          >
+            Enable Alerts &amp; Timer Notifications
+          </button>
+        )}
+
         <button
           type="submit"
-          className="btn-press w-full py-3 rounded-xl font-semibold text-[14px] min-h-[46px]"
-          style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
+          className="btn-press w-full py-3 rounded-full font-bold text-[15px] min-h-[48px]"
+          style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
         >
           Get Started
         </button>
@@ -115,13 +134,14 @@ function FirstRunSetup() {
 }
 
 function AppShell() {
-  const { ready, activeChild, childrenList, setActiveChildId, pendingSyncCount, toast, dismissToast, triggerSync } = useApp();
-  const [tab, setTab] = useState<TabId>('today');
-  const [trackSub, setTrackSub] = useState('trends');
+  const { ready, activeChild, childrenList, setActiveChildId, cloudAuth, pendingSyncCount, toast, dismissToast, triggerSync } = useApp();
+  const [tab, setTab] = useState<TabId>('home');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [healthSub, setHealthSub] = useState<HealthSubTab>('qa');
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-[14px]" style={{ color: 'var(--muted)' }}>
+      <div className="min-h-[100dvh] flex items-center justify-center text-[14px]" style={{ color: 'var(--muted)' }}>
         Loading LittleCharlie...
       </div>
     );
@@ -133,19 +153,21 @@ function AppShell() {
 
   const age = activeChild ? getChildAgeInfo(activeChild) : null;
 
-  const navItems: { id: TabId; label: string; icon: typeof Clock }[] = [
-    { id: 'today', label: 'Today', icon: Clock },
-    { id: 'track', label: 'Track', icon: Activity },
+  const navItems: { id: TabId; label: string; icon: typeof PlusCircle }[] = [
+    { id: 'home', label: 'Home', icon: PlusCircle },
+    { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'health', label: 'Health', icon: Heart },
-    { id: 'shop', label: 'Shop', icon: ShoppingBag },
-    { id: 'more', label: 'More', icon: Settings }
+    { id: 'shop', label: 'Shop', icon: ShoppingBag }
   ];
 
+  // Show sync status ONLY when cloud sync is active and items are pending
+  const showPendingSync = cloudAuth.signedIn && pendingSyncCount > 0;
+
   return (
-    <div className="min-h-screen flex flex-col max-w-[480px] mx-auto relative">
-      {/* Top Bar */}
+    <div className="h-[100dvh] flex flex-col max-w-[480px] mx-auto relative overflow-hidden">
+      {/* Fixed Top Bar */}
       <header
-        className="sticky top-0 z-20 px-4 pt-3 pb-2.5 flex items-center justify-between border-b"
+        className="shrink-0 z-20 px-4 pt-3 pb-2.5 flex items-center justify-between border-b"
         style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
       >
         <button
@@ -156,61 +178,96 @@ function AppShell() {
             const next = childrenList[(idx + 1) % childrenList.length];
             if (next) void setActiveChildId(next.id);
           }}
-          className="btn-press flex items-center gap-2 min-w-0 px-2 py-1 rounded-full min-h-[44px]"
+          className="btn-press flex items-center gap-2 min-w-0 px-1 py-1 rounded-full min-h-[44px]"
           title={childrenList.length > 1 ? 'Tap to switch child' : undefined}
         >
           <span
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0"
-            style={{ backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-[14px] font-bold shrink-0"
+            style={{ backgroundColor: 'var(--tile-sleep-bg)', color: 'var(--tile-sleep-fg)' }}
           >
-            {activeChild?.name.slice(0, 1) ?? 'B'}
+            {activeChild?.name.slice(0, 1) ?? 'C'}
           </span>
           <div className="min-w-0 text-left">
-            <div className="text-[14px] font-semibold truncate">
-              {activeChild?.name ?? 'Baby'} · {age?.label ?? ''}
+            <div className="text-[15px] font-bold truncate">
+              {activeChild?.name ?? 'Charlie'} · {age?.label ?? ''}
             </div>
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={triggerSync}
-          className="btn-press flex items-center gap-1.5 px-3 py-1.5 rounded-full surface-subtle text-[13px] min-h-[44px]"
-        >
-          <span
-            className="w-2 h-2 rounded-full"
-            style={{ backgroundColor: pendingSyncCount > 0 ? 'var(--warn)' : 'var(--nappy)' }}
-            aria-hidden="true"
-          />
-          <span className="font-medium tabular">
-            {pendingSyncCount > 0 ? `Offline (${pendingSyncCount})` : 'Synced'}
-          </span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {showPendingSync && (
+            <button
+              type="button"
+              onClick={() => void triggerSync()}
+              className="btn-press flex items-center gap-1.5 px-3 py-1.5 rounded-full surface-subtle text-[13px] min-h-[44px]"
+            >
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--warn)' }} aria-hidden="true" />
+              <span className="font-medium tabular">{pendingSyncCount} pending</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Settings"
+            className="btn-press w-11 h-11 rounded-full flex items-center justify-center"
+            style={{ color: 'var(--muted)' }}
+          >
+            <Settings className="w-5 h-5" strokeWidth={1.75} />
+          </button>
+        </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 px-4 py-3.5 pb-28">
-        {tab === 'today' && (
+      {/* Isolated Scroll Container (prevents iOS Safari body rubber-band pull-to-refresh) */}
+      <main className="flex-1 overflow-y-auto px-4 py-3.5 pb-24">
+        {tab === 'home' && (
           <TodayTab
-            onNavigateTrack={(sub) => {
-              setTrackSub(sub);
-              setTab('track');
+            onOpenSickness={() => {
+              setHealthSub('sickness');
+              setTab('health');
             }}
           />
         )}
         <Suspense fallback={<TabFallback />}>
-          {tab === 'track' && <TrackTab key={trackSub} initialSub={trackSub} />}
-          {tab === 'health' && <HealthTab />}
+          {tab === 'reports' && <TrackTab />}
+          {tab === 'health' && <HealthTab initialSub={healthSub} />}
           {tab === 'shop' && <ShopTab />}
-          {tab === 'more' && <MoreTab />}
         </Suspense>
       </main>
+
+      {/* Settings Drawer (replaces 5th bottom tab for minimalist 4-tab bar) */}
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-40 flex flex-col max-w-[480px] mx-auto"
+          style={{ backgroundColor: 'var(--bg)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Settings"
+        >
+          <header className="shrink-0 px-4 pt-3 pb-2.5 flex items-center justify-between border-b" style={{ borderColor: 'var(--border)' }}>
+            <h2 className="text-[16px] font-semibold">Settings</h2>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              aria-label="Close settings"
+              className="btn-press w-11 h-11 rounded-full flex items-center justify-center"
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </header>
+          <div className="flex-1 overflow-y-auto px-4 py-4 pb-10">
+            <Suspense fallback={<TabFallback />}>
+              <MoreTab />
+            </Suspense>
+          </div>
+        </div>
+      )}
 
       {/* Undo Toast */}
       {toast && (
         <div
           role="status"
-          className="fixed left-4 right-4 bottom-22 max-w-[448px] mx-auto z-30 rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2 text-[13px] surface-subtle"
+          className="fixed left-4 right-4 bottom-20 max-w-[448px] mx-auto z-50 rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2 text-[13px] surface-subtle"
         >
           <span className="truncate">{toast.message}</span>
           {toast.onUndo && (
@@ -229,10 +286,10 @@ function AppShell() {
         </div>
       )}
 
-      {/* Persistent 5-Tab Bottom Navigation */}
+      {/* Minimalist 4-Tab Bottom Navigation */}
       <nav
         aria-label="Primary navigation"
-        className="fixed bottom-0 left-0 right-0 max-w-[480px] mx-auto px-2 pt-1.5 pb-3 grid grid-cols-5 gap-1 z-20 border-t"
+        className="shrink-0 z-20 px-2 pt-1.5 pb-3 grid grid-cols-4 gap-1 border-t"
         style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)', backdropFilter: 'blur(12px)' }}
       >
         {navItems.map((item) => {
@@ -245,12 +302,11 @@ function AppShell() {
               onClick={() => setTab(item.id)}
               className="btn-press flex flex-col items-center justify-center py-1 rounded-xl min-h-[50px]"
               style={{
-                color: active ? 'var(--sleep)' : 'var(--muted)',
-                backgroundColor: active ? 'var(--sleep-bg)' : 'transparent'
+                color: active ? 'var(--cta-save-bg)' : 'var(--muted)'
               }}
             >
-              <Icon className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
-              <span className="text-[13px] mt-0.5 font-medium">{item.label}</span>
+              <Icon className="w-5 h-5" strokeWidth={active ? 2.25 : 1.75} aria-hidden="true" />
+              <span className="text-[12px] mt-0.5 font-semibold">{item.label}</span>
             </button>
           );
         })}

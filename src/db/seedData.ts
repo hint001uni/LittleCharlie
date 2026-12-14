@@ -17,6 +17,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   activeChildId: CHILD_ID,
   pumpingEnabled: false,
+  sicknessTileEnabled: true,
+  predictionDisplay: 'clock',
+  dismissedAlerts: {},
   householdId: HOUSEHOLD_ID,
   householdInviteCode: 'K8M-4P2',
   alertRules: {

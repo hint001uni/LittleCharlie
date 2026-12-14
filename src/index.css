@@ -9,6 +9,18 @@ html, body {
   font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overscroll-behavior-y: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Re-enable text selection strictly inside form inputs for iOS Safari & Android Chrome */
+input, textarea, select, [contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+  caret-color: var(--sleep);
 }
 
 .tabular {
@@ -26,12 +38,12 @@ html, body {
 }
 
 .btn-press {
-  transition: transform var(--duration-fast) ease, opacity var(--duration-fast) ease;
+  transition: transform var(--duration-fast) cubic-bezier(0.2, 0.8, 0.2, 1), opacity var(--duration-fast) ease;
 }
 
 .btn-press:active {
-  transform: scale(0.98);
-  opacity: 0.9;
+  transform: scale(0.975);
+  opacity: 0.92;
 }
 
 .no-scrollbar::-webkit-scrollbar {

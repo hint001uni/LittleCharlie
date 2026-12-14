@@ -1,0 +1,66 @@
+// Supabase Edge Function: Best-effort AU product URL metadata inspector
+// Strict AU retailer allowlist, 4s timeout, 512 KB cap. Falls back gracefully on WAF/bot blocks.
+
+const ALLOWED_HOSTS = [
+  'chemistwarehouse.com.au',
+  'woolworths.com.au',
+  'coles.com.au',
+  'bigw.com.au',
+  'amazon.com.au',
+  'babybunting.com.au',
+  'target.com.au',
+  'kmart.com.au',
+  'priceline.com.au'
+];
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, {
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'authorization, apikey, content-type'
+      }
+    });
+  }
+  if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
+
+  try {
+    const { url } = (await req.json()) as { url?: string };
+    if (!url) return Response.json({ error: 'Missing url' }, { status: 400 });
+
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (!ALLOWED_HOSTS.some((d) => host === d || host.endsWith(`.${d}`))) {
+      return Response.json({ blocked: true, reason: 'Domain not on AU retailer allowlist' });
+    }
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const resp = await fetch(parsed.toString(), {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LittleCharlieBot/1.0)' }
+    });
+    clearTimeout(timer);
+
+    if (!resp.ok) {
+      return Response.json({ blocked: true, status: resp.status });
+    }
+
+    const text = (await resp.text()).slice(0, 512 * 1024);
+    const ogTitle = text.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1];
+    const ogImage = text.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1];
+    const ldPrice = text.match(/"price"\s*:\s*"?(\d{1,4}(?:\.\d{2})?)"?/)?.[1];
+
+    return Response.json(
+      {
+        blocked: false,
+        title: ogTitle ?? null,
+        imageUrl: ogImage ?? null,
+        priceAud: ldPrice ? Number(ldPrice) : null
+      },
+      { headers: { 'Access-Control-Allow-Origin': '*' } }
+    );
+  } catch (err) {
+    return Response.json({ blocked: true, reason: String(err) }, { headers: { 'Access-Control-Allow-Origin': '*' } });
+  }
+});

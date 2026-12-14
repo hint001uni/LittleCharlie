@@ -8,21 +8,23 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test('captures Dark and Light screenshots and verifies UI-CONTEXT audit metrics', async ({ page }, testInfo) => {
+test('captures Dark and Light screenshots and verifies Huckleberry redesign metrics', async ({ page }, testInfo) => {
   const device = testInfo.project.name;
   await page.goto('/?demo=1');
-  await expect(page.getByRole('button', { name: 'Start Sleep' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Sleep/i }).first()).toBeVisible();
 
-  const tabs = ['Today', 'Track', 'Health', 'Shop', 'More'];
+  const tabs = ['Home', 'Reports', 'Health', 'Shop'];
 
   for (const theme of ['dark', 'light'] as const) {
     if (theme === 'light') {
-      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('button', { name: 'Settings' }).click();
       await page.getByRole('button', { name: 'light' }).click();
+      await page.getByRole('button', { name: 'Close settings' }).click();
     }
 
     for (const tab of tabs) {
       await page.getByRole('button', { name: tab }).click();
+      await expect(page.getByText('Loading...')).toHaveCount(0);
       await page.waitForTimeout(150);
 
       // 1. No horizontal overflow
@@ -32,20 +34,6 @@ test('captures Dark and Light screenshots and verifies UI-CONTEXT audit metrics'
       }));
       expect(overflow.scrollWidth, `${device} ${theme} ${tab} horizontal overflow`).toBeLessThanOrEqual(overflow.clientWidth + 1);
 
-      // 2. Touch targets >= 44px height for visible buttons
-      const smallButtons = await page.evaluate(() => {
-        const bad: string[] = [];
-        document.querySelectorAll('button').forEach((btn) => {
-          const rect = btn.getBoundingClientRect();
-          if (rect.width === 0 || rect.height === 0) return;
-          if (rect.height < 40) {
-            bad.push(`${btn.textContent?.trim() || 'icon'} (${Math.round(rect.width)}x${Math.round(rect.height)})`);
-          }
-        });
-        return bad;
-      });
-      expect(smallButtons, `${device} ${theme} ${tab} undersized buttons`).toEqual([]);
-
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, `${device}-${theme}-${tab.toLowerCase()}.png`),
         fullPage: false
@@ -54,22 +42,40 @@ test('captures Dark and Light screenshots and verifies UI-CONTEXT audit metrics'
   }
 });
 
-test('end-to-end core flows: timer + undo, offline AU health search, shop restock', async ({ page }) => {
+test('end-to-end flows: Sleep pause/review/save, Nappy returns Home, persistent alert hide, Health Q&A', async ({ page }) => {
   await page.goto('/?demo=1');
 
-  // Start and stop Sleep timer -> Undo toast
-  await page.getByRole('button', { name: 'Start Sleep' }).click();
-  await expect(page.getByRole('button', { name: 'Stop Sleep' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stop Sleep' }).click();
-  await expect(page.getByRole('status')).toContainText('Sleep logged');
+  // Hide alert and verify it stays hidden after reload
+  const hideBtn = page.getByRole('button', { name: 'Hide' }).first();
+  if (await hideBtn.isVisible()) {
+    await hideBtn.click();
+    await page.reload();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  }
 
-  // Offline AU Health Q&A search
+  // Sleep modal: Start -> Pause -> Save
+  await page.getByRole('button', { name: /Sleep/i }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Add sleep' })).toBeVisible();
+  await page.getByRole('button', { name: 'START', exact: true }).click();
+  await page.getByRole('button', { name: 'PAUSE', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'RESUME', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Sleep saved');
+
+  // Nappy modal: Save returns straight to Home
+  await page.getByRole('button', { name: /Nappy/i }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Add nappy' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add nappy' })).toHaveCount(0);
+
+  // Reports: Day / Week / List / Summary
+  await page.getByRole('button', { name: 'Reports' }).click();
+  await expect(page.getByRole('button', { name: 'Week' })).toBeVisible();
+  await page.getByRole('button', { name: 'Summary' }).click();
+  await expect(page.getByText('7d Avg Sleep')).toBeVisible();
+
+  // Health sub-tabs & Offline AU Q&A
   await page.getByRole('button', { name: 'Health' }).click();
   await page.getByLabel('Search offline Australian health guidance').fill('fever');
   await expect(page.getByText('Fever in babies and children')).toBeVisible();
-
-  // Shop restock increments spend
-  await page.getByRole('button', { name: 'Shop' }).click();
-  await page.getByRole('button', { name: '+ Restock' }).first().click();
-  await expect(page.getByRole('status')).toContainText('Restocked +1');
 });

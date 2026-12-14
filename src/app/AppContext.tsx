@@ -4,12 +4,14 @@ import { DEFAULT_SETTINGS, seedDemoData } from '@/db/seedData';
 import {
   flushSyncQueue,
   getCloudAuthState,
+  isCloudConfigured,
   pullFromSupabase,
   signInWithFamilyPassphrase,
   signOutFamily,
   subscribeToHouseholdRealtime
 } from '@/db/sync';
 import { getLocalDateKey } from '@/domain/time';
+import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
 import type {
   AppSettings,
   BreastSide,
@@ -69,40 +71,64 @@ interface AppContextValue {
   toast: ToastState | null;
   dismissToast: () => void;
   showToast: (message: string, onUndo?: () => Promise<void>) => void;
+  dismissAlert: (alertId: string) => Promise<void>;
   setActiveChildId: (id: string) => Promise<void>;
   addChild: (child: Omit<ChildProfile, 'id' | 'householdId' | 'updatedAt'>) => Promise<void>;
   deleteChild: (id: string) => Promise<void>;
   setTheme: (theme: ThemeMode) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
-  startSleep: (kind?: 'nap' | 'night') => Promise<void>;
+  // Sleep lifecycle (start, pause, resume, discard, save, edit, delete)
+  startSleep: (kind?: 'nap' | 'night', startUtc?: string) => Promise<SleepLog | undefined>;
+  pauseSleep: (id: string) => Promise<void>;
+  resumeSleep: (id: string) => Promise<void>;
+  discardSleep: (id: string) => Promise<void>;
+  saveSleep: (id: string, patch?: Partial<Pick<SleepLog, 'startUtc' | 'endUtc' | 'kind' | 'notes'>>) => Promise<void>;
   stopSleep: (id: string) => Promise<void>;
   updateSleep: (id: string, patch: Partial<Pick<SleepLog, 'kind' | 'startUtc' | 'endUtc' | 'notes'>>) => Promise<void>;
   deleteSleep: (id: string) => Promise<void>;
   nudgeSleepStart: (id: string, deltaMinutes: number) => Promise<void>;
+  // Feeding lifecycle (dual L/R nursing + bottle)
+  toggleNursingSide: (side: 'L' | 'R') => Promise<FeedLog | undefined>;
+  saveNursingFeed: (id: string, patch?: Partial<Pick<FeedLog, 'startUtc' | 'endUtc' | 'notes'>>) => Promise<void>;
+  discardFeed: (id: string) => Promise<void>;
+  logBottleFeed: (mode: 'formula' | 'expressed', amountMl: number, startUtc?: string, notes?: string) => Promise<void>;
   startFeed: (mode: FeedMode, amountMl?: number, side?: BreastSide) => Promise<void>;
   stopFeed: (id: string, amountMl?: number, side?: BreastSide) => Promise<void>;
-  updateFeed: (id: string, patch: Partial<Pick<FeedLog, 'mode' | 'amountMl' | 'side' | 'notes'>>) => Promise<void>;
+  updateFeed: (id: string, patch: Partial<Pick<FeedLog, 'mode' | 'startUtc' | 'endUtc' | 'amountMl' | 'side' | 'leftSeconds' | 'rightSeconds' | 'notes'>>) => Promise<void>;
   deleteFeed: (id: string) => Promise<void>;
   nudgeFeedStart: (id: string, deltaMinutes: number) => Promise<void>;
-  addNappy: (nappy: Omit<NappyLog, 'id' | 'childId' | 'timestampUtc' | 'updatedAt'>) => Promise<void>;
+  // Nappy / Potty
+  addNappy: (nappy: Omit<NappyLog, 'id' | 'childId' | 'timestampUtc' | 'updatedAt'>, timestampUtc?: string) => Promise<void>;
+  updateNappy: (id: string, patch: Partial<Omit<NappyLog, 'id' | 'childId'>>) => Promise<void>;
   deleteNappy: (id: string) => Promise<void>;
+  // Growth
   addGrowth: (growth: Omit<GrowthLog, 'id' | 'childId' | 'updatedAt'>) => Promise<void>;
   deleteGrowth: (id: string) => Promise<void>;
+  // Sickness & Temp
   addTemperature: (tempC: number, episodeId?: string, notes?: string) => Promise<void>;
-  addSicknessEpisode: (title: string, notes?: string) => Promise<void>;
+  addSicknessEpisode: (title: string, notes?: string) => Promise<SicknessEpisode | undefined>;
+  resolveSicknessEpisode: (id: string, resolved: boolean) => Promise<void>;
+  deleteSicknessEpisode: (id: string) => Promise<void>;
   addSicknessPhoto: (episodeId: string, caption: string, blob: Blob) => Promise<void>;
+  // Routines & Meds
   logRoutineDose: (routine: CustomRoutine) => Promise<void>;
   addCustomRoutine: (routine: Omit<CustomRoutine, 'id' | 'childId' | 'active' | 'updatedAt'>) => Promise<void>;
   deactivateRoutine: (id: string) => Promise<void>;
+  // Solids / Food
   addFoodEntry: (entry: Omit<FoodEntry, 'id' | 'childId' | 'updatedAt'>) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
+  // Vaccines
   toggleVaccine: (scheduleKey: string) => Promise<void>;
+  // Shop
   addShopItem: (item: Omit<TrackedItem, 'id' | 'householdId' | 'updatedAt'>) => Promise<void>;
   restockShopItem: (item: TrackedItem, qty?: number, unitPrice?: number) => Promise<void>;
   updateShopItemPrice: (id: string, newPriceAud: number, listingId?: string) => Promise<void>;
   addStoreListing: (itemId: string, store: string, priceAud: number, productUrl?: string) => Promise<void>;
+  mergeShopItemListing: (existingId: string, store: string, priceAud: number, productUrl?: string, imageUrl?: string) => Promise<void>;
   deleteShopItem: (id: string) => Promise<void>;
+  // Pumping
   addPumpingLog: (amountMl: number, side: BreastSide, storedInFreezer: boolean) => Promise<void>;
+  // System
   resetDemoData: () => Promise<void>;
   exportBackup: () => Promise<string>;
   importBackup: (json: string) => Promise<void>;
@@ -110,6 +136,20 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+function mergeSettings(stored?: Partial<AppSettings>): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    alertRules: {
+      ...DEFAULT_SETTINGS.alertRules,
+      ...(stored?.alertRules ?? {})
+    },
+    dismissedAlerts: {
+      ...(stored?.dismissedAlerts ?? {})
+    }
+  };
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -139,7 +179,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 5000);
+    const t = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -147,7 +187,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setStorageQuota(await getStorageQuotaInfo());
   }, []);
 
-  // Full parallel load used ONLY on startup, child switch, backup restore, and remote sync
   const reloadAll = useCallback(async () => {
     const [storedSettings, kids, items, exps, pending, auth] = await Promise.all([
       db.settings.get('default'),
@@ -158,14 +197,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getCloudAuthState()
     ]);
 
-    const s = storedSettings ?? DEFAULT_SETTINGS;
+    const s = mergeSettings(storedSettings);
     const activeId = kids.some((k) => k.id === s.activeChildId) ? s.activeChildId : kids[0]?.id ?? '';
 
     setSettings({ ...s, activeChildId: activeId });
     setChildrenList(kids);
     setShopItems(items);
     setExpenses(exps);
-    setPendingSyncCount(pending);
+    setPendingSyncCount(auth.signedIn ? pending : 0);
     setCloudAuth(auth);
 
     if (activeId) {
@@ -238,16 +277,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const activeChild = childrenList.find((c) => c.id === settings.activeChildId) ?? childrenList[0] ?? null;
 
   const bumpSync = useCallback(async (table: string, id: string, op: 'upsert' | 'delete', payload?: unknown) => {
+    if (!isCloudConfigured()) return;
     await queueSync(table, id, op, payload);
-    setPendingSyncCount((c) => c + 1);
-  }, []);
+    if (cloudAuth.signedIn) {
+      setPendingSyncCount((c) => c + 1);
+      // Best-effort background push when online
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        void flushSyncQueue(settings.householdId).then((r) => setPendingSyncCount(r.remaining));
+      }
+    }
+  }, [cloudAuth.signedIn, settings.householdId]);
 
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
-    const current = (await db.settings.get('default')) ?? DEFAULT_SETTINGS;
-    const nextSettings: AppSettings = { ...current, ...patch };
+    const current = mergeSettings(await db.settings.get('default'));
+    const nextSettings: AppSettings = {
+      ...current,
+      ...patch,
+      alertRules: { ...current.alertRules, ...(patch.alertRules ?? {}) },
+      dismissedAlerts: patch.dismissedAlerts ?? current.dismissedAlerts
+    };
     await db.settings.put(nextSettings);
     setSettings(nextSettings);
   }, []);
+
+  const dismissAlert = useCallback(async (alertId: string) => {
+    const current = mergeSettings(await db.settings.get('default'));
+    const nextDismissed = { ...(current.dismissedAlerts ?? {}), [alertId]: new Date().toISOString() };
+    await updateSettings({ dismissedAlerts: nextDismissed });
+  }, [updateSettings]);
 
   const setActiveChildId = useCallback(async (id: string) => {
     await updateSettings({ activeChildId: id });
@@ -298,31 +355,85 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await updateSettings({ theme });
   }, [updateSettings]);
 
-  // --- Incremental write operations (zero full-table Dexie reloads on tap!) ---
-
-  const startSleep = useCallback(async (kind: 'nap' | 'night' = 'nap') => {
-    if (!activeChild || sleeps.some((s) => !s.endUtc)) return;
+  // --- Sleep lifecycle ---
+  const startSleep = useCallback(async (kind?: 'nap' | 'night', startUtc?: string) => {
+    if (!activeChild) return undefined;
+    const existing = sleeps.find((s) => !s.endUtc);
+    if (existing) return existing;
     const now = new Date().toISOString();
-    const record: SleepLog = { id: uid('sl'), childId: activeChild.id, startUtc: now, kind, updatedAt: now };
+    const start = startUtc ?? now;
+    const record: SleepLog = {
+      id: uid('sl'),
+      childId: activeChild.id,
+      startUtc: start,
+      kind: kind ?? inferSleepKindByTime(start),
+      pausedTotalSeconds: 0,
+      updatedAt: now
+    };
     await db.sleeps.put(record);
     setSleeps((prev) => [...prev, record]);
     await bumpSync('sleeps', record.id, 'upsert', record);
+    return record;
   }, [activeChild, sleeps, bumpSync]);
 
-  const stopSleep = useCallback(async (id: string) => {
+  const pauseSleep = useCallback(async (id: string) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
-    if (!existing) return;
+    if (!existing || existing.pausedAtUtc || existing.endUtc) return;
     const now = new Date().toISOString();
-    const updated: SleepLog = { ...existing, endUtc: now, updatedAt: now };
+    const updated: SleepLog = { ...existing, pausedAtUtc: now, updatedAt: now };
     await db.sleeps.put(updated);
     setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
     await bumpSync('sleeps', id, 'upsert', updated);
-    showToast('Sleep logged', async () => {
+  }, [sleeps, bumpSync]);
+
+  const resumeSleep = useCallback(async (id: string) => {
+    const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
+    if (!existing || !existing.pausedAtUtc || existing.endUtc) return;
+    const nowMs = Date.now();
+    const pausedDelta = Math.max(0, Math.floor((nowMs - Date.parse(existing.pausedAtUtc)) / 1000));
+    const updated: SleepLog = {
+      ...existing,
+      pausedAtUtc: undefined,
+      pausedTotalSeconds: (existing.pausedTotalSeconds ?? 0) + pausedDelta,
+      updatedAt: new Date(nowMs).toISOString()
+    };
+    await db.sleeps.put(updated);
+    setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    await bumpSync('sleeps', id, 'upsert', updated);
+  }, [sleeps, bumpSync]);
+
+  const discardSleep = useCallback(async (id: string) => {
+    await db.sleeps.delete(id);
+    setSleeps((prev) => prev.filter((s) => s.id !== id));
+    await bumpSync('sleeps', id, 'delete');
+    showToast('Sleep timer reset');
+  }, [bumpSync, showToast]);
+
+  const saveSleep = useCallback(async (id: string, patch?: Partial<Pick<SleepLog, 'startUtc' | 'endUtc' | 'kind' | 'notes'>>) => {
+    const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
+    if (!existing) return;
+    const now = new Date().toISOString();
+    const finalEnd = patch?.endUtc ?? existing.pausedAtUtc ?? now;
+    const updated: SleepLog = {
+      ...existing,
+      ...patch,
+      endUtc: finalEnd,
+      pausedAtUtc: undefined,
+      updatedAt: now
+    };
+    await db.sleeps.put(updated);
+    setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    await bumpSync('sleeps', id, 'upsert', updated);
+    showToast('Sleep saved', async () => {
       await db.sleeps.put(existing);
       setSleeps((prev) => prev.map((s) => (s.id === id ? existing : s)));
       await bumpSync('sleeps', id, 'upsert', existing);
     });
   }, [sleeps, bumpSync, showToast]);
+
+  const stopSleep = useCallback(async (id: string) => {
+    await saveSleep(id);
+  }, [saveSleep]);
 
   const updateSleep = useCallback(async (id: string, patch: Partial<Pick<SleepLog, 'kind' | 'startUtc' | 'endUtc' | 'notes'>>) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
@@ -331,7 +442,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.put(updated);
     setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
     await bumpSync('sleeps', id, 'upsert', updated);
-    showToast('Sleep entry updated');
+    showToast('Sleep updated');
   }, [sleeps, bumpSync, showToast]);
 
   const deleteSleep = useCallback(async (id: string) => {
@@ -340,7 +451,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.delete(id);
     setSleeps((prev) => prev.filter((s) => s.id !== id));
     await bumpSync('sleeps', id, 'delete');
-    showToast('Sleep entry deleted', async () => {
+    showToast('Sleep deleted', async () => {
       await db.sleeps.put(existing);
       setSleeps((prev) => [...prev, existing]);
       await bumpSync('sleeps', id, 'upsert', existing);
@@ -356,6 +467,114 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
     await bumpSync('sleeps', id, 'upsert', updated);
   }, [sleeps, bumpSync]);
+
+  // --- Feeding lifecycle (Dual L/R Nursing + Bottle) ---
+  const toggleNursingSide = useCallback(async (side: 'L' | 'R') => {
+    if (!activeChild) return undefined;
+    const now = new Date().toISOString();
+    const nowMs = Date.parse(now);
+    const active = feeds.find((f) => !f.endUtc && f.mode === 'breast');
+
+    if (!active) {
+      const record: FeedLog = {
+        id: uid('fd'),
+        childId: activeChild.id,
+        startUtc: now,
+        mode: 'breast',
+        side,
+        leftSeconds: 0,
+        rightSeconds: 0,
+        activeSide: side,
+        activeSideStartedUtc: now,
+        lastSide: side,
+        updatedAt: now
+      };
+      await db.feeds.put(record);
+      setFeeds((prev) => [...prev, record]);
+      await bumpSync('feeds', record.id, 'upsert', record);
+      return record;
+    }
+
+    const nextLeft = getNursingSideSeconds(active, 'L', nowMs);
+    const nextRight = getNursingSideSeconds(active, 'R', nowMs);
+
+    // Tapping the currently active side pauses it; tapping the other side switches straight to it
+    const isPausing = active.activeSide === side;
+    const updated: FeedLog = {
+      ...active,
+      leftSeconds: nextLeft,
+      rightSeconds: nextRight,
+      activeSide: isPausing ? null : side,
+      activeSideStartedUtc: isPausing ? undefined : now,
+      lastSide: side,
+      side: nextLeft > 0 && nextRight > 0 ? 'both' : side,
+      updatedAt: now
+    };
+    await db.feeds.put(updated);
+    setFeeds((prev) => prev.map((f) => (f.id === active.id ? updated : f)));
+    await bumpSync('feeds', active.id, 'upsert', updated);
+    return updated;
+  }, [activeChild, feeds, bumpSync]);
+
+  const saveNursingFeed = useCallback(async (id: string, patch?: Partial<Pick<FeedLog, 'startUtc' | 'endUtc' | 'notes'>>) => {
+    const existing = feeds.find((f) => f.id === id) ?? (await db.feeds.get(id));
+    if (!existing) return;
+    const now = new Date().toISOString();
+    const nowMs = Date.parse(now);
+    const finalLeft = getNursingSideSeconds(existing, 'L', nowMs);
+    const finalRight = getNursingSideSeconds(existing, 'R', nowMs);
+    const sideSummary: BreastSide = finalLeft > 0 && finalRight > 0 ? 'both' : finalRight > finalLeft ? 'R' : 'L';
+    const updated: FeedLog = {
+      ...existing,
+      ...patch,
+      leftSeconds: finalLeft,
+      rightSeconds: finalRight,
+      activeSide: null,
+      activeSideStartedUtc: undefined,
+      side: sideSummary,
+      endUtc: patch?.endUtc ?? now,
+      updatedAt: now
+    };
+    await db.feeds.put(updated);
+    setFeeds((prev) => prev.map((f) => (f.id === id ? updated : f)));
+    await bumpSync('feeds', id, 'upsert', updated);
+    showToast('Nursing saved', async () => {
+      await db.feeds.put(existing);
+      setFeeds((prev) => prev.map((f) => (f.id === id ? existing : f)));
+      await bumpSync('feeds', id, 'upsert', existing);
+    });
+  }, [feeds, bumpSync, showToast]);
+
+  const discardFeed = useCallback(async (id: string) => {
+    await db.feeds.delete(id);
+    setFeeds((prev) => prev.filter((f) => f.id !== id));
+    await bumpSync('feeds', id, 'delete');
+    showToast('Feeding timer reset');
+  }, [bumpSync, showToast]);
+
+  const logBottleFeed = useCallback(async (mode: 'formula' | 'expressed', amountMl: number, startUtc?: string, notes?: string) => {
+    if (!activeChild) return;
+    const now = new Date().toISOString();
+    const ts = startUtc ?? now;
+    const record: FeedLog = {
+      id: uid('fd'),
+      childId: activeChild.id,
+      startUtc: ts,
+      endUtc: ts,
+      mode,
+      amountMl,
+      notes,
+      updatedAt: now
+    };
+    await db.feeds.put(record);
+    setFeeds((prev) => [...prev, record]);
+    await bumpSync('feeds', record.id, 'upsert', record);
+    showToast(`Saved ${amountMl} mL ${mode}`, async () => {
+      await db.feeds.delete(record.id);
+      setFeeds((prev) => prev.filter((f) => f.id !== record.id));
+      await bumpSync('feeds', record.id, 'delete');
+    });
+  }, [activeChild, bumpSync, showToast]);
 
   const startFeed = useCallback(async (mode: FeedMode, amountMl?: number, side?: BreastSide) => {
     if (!activeChild || feeds.some((f) => !f.endUtc)) return;
@@ -395,14 +614,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, [feeds, bumpSync, showToast]);
 
-  const updateFeed = useCallback(async (id: string, patch: Partial<Pick<FeedLog, 'mode' | 'amountMl' | 'side' | 'notes'>>) => {
+  const updateFeed = useCallback(async (id: string, patch: Partial<Pick<FeedLog, 'mode' | 'startUtc' | 'endUtc' | 'amountMl' | 'side' | 'leftSeconds' | 'rightSeconds' | 'notes'>>) => {
     const existing = feeds.find((f) => f.id === id) ?? (await db.feeds.get(id));
     if (!existing) return;
     const updated: FeedLog = { ...existing, ...patch, updatedAt: new Date().toISOString() };
     await db.feeds.put(updated);
     setFeeds((prev) => prev.map((f) => (f.id === id ? updated : f)));
     await bumpSync('feeds', id, 'upsert', updated);
-    showToast('Feed entry updated');
+    showToast('Feed updated');
   }, [feeds, bumpSync, showToast]);
 
   const deleteFeed = useCallback(async (id: string) => {
@@ -428,19 +647,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await bumpSync('feeds', id, 'upsert', updated);
   }, [feeds, bumpSync]);
 
-  const addNappy = useCallback(async (nappy: Omit<NappyLog, 'id' | 'childId' | 'timestampUtc' | 'updatedAt'>) => {
+  // --- Nappy / Potty ---
+  const addNappy = useCallback(async (nappy: Omit<NappyLog, 'id' | 'childId' | 'timestampUtc' | 'updatedAt'>, timestampUtc?: string) => {
     if (!activeChild) return;
     const now = new Date().toISOString();
-    const record: NappyLog = { ...nappy, id: uid('np'), childId: activeChild.id, timestampUtc: now, updatedAt: now };
+    const record: NappyLog = { ...nappy, id: uid('np'), childId: activeChild.id, timestampUtc: timestampUtc ?? now, updatedAt: now };
     await db.nappies.put(record);
     setNappies((prev) => [...prev, record]);
     await bumpSync('nappies', record.id, 'upsert', record);
-    showToast('Nappy logged', async () => {
+    showToast(nappy.mode === 'potty' ? 'Potty logged' : 'Nappy logged', async () => {
       await db.nappies.delete(record.id);
       setNappies((prev) => prev.filter((n) => n.id !== record.id));
       await bumpSync('nappies', record.id, 'delete');
     });
   }, [activeChild, bumpSync, showToast]);
+
+  const updateNappy = useCallback(async (id: string, patch: Partial<Omit<NappyLog, 'id' | 'childId'>>) => {
+    const existing = nappies.find((n) => n.id === id) ?? (await db.nappies.get(id));
+    if (!existing) return;
+    const updated: NappyLog = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+    await db.nappies.put(updated);
+    setNappies((prev) => prev.map((n) => (n.id === id ? updated : n)));
+    await bumpSync('nappies', id, 'upsert', updated);
+    showToast('Nappy updated');
+  }, [nappies, bumpSync, showToast]);
 
   const deleteNappy = useCallback(async (id: string) => {
     const existing = nappies.find((n) => n.id === id) ?? (await db.nappies.get(id));
@@ -487,14 +717,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [activeChild, bumpSync, showToast]);
 
   const addSicknessEpisode = useCallback(async (title: string, notes?: string) => {
-    if (!activeChild) return;
+    if (!activeChild) return undefined;
     const now = new Date().toISOString();
     const record: SicknessEpisode = { id: uid('ep'), childId: activeChild.id, title, startedAtUtc: now, notes, updatedAt: now };
     await db.sicknesses.put(record);
     setSicknesses((prev) => [...prev, record]);
     await bumpSync('sicknesses', record.id, 'upsert', record);
     showToast('Sickness episode added');
+    return record;
   }, [activeChild, bumpSync, showToast]);
+
+  const resolveSicknessEpisode = useCallback(async (id: string, resolved: boolean) => {
+    const existing = sicknesses.find((s) => s.id === id) ?? (await db.sicknesses.get(id));
+    if (!existing) return;
+    const now = new Date().toISOString();
+    const updated: SicknessEpisode = { ...existing, resolvedAtUtc: resolved ? now : undefined, updatedAt: now };
+    await db.sicknesses.put(updated);
+    setSicknesses((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    await bumpSync('sicknesses', id, 'upsert', updated);
+    showToast(resolved ? 'Episode marked resolved' : 'Episode reopened');
+  }, [sicknesses, bumpSync, showToast]);
+
+  const deleteSicknessEpisode = useCallback(async (id: string) => {
+    await db.sicknesses.delete(id);
+    setSicknesses((prev) => prev.filter((s) => s.id !== id));
+    await bumpSync('sicknesses', id, 'delete');
+    showToast('Episode deleted');
+  }, [bumpSync, showToast]);
 
   const addSicknessPhoto = useCallback(async (episodeId: string, caption: string, blob: Blob) => {
     if (!activeChild) return;
@@ -504,7 +753,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const record: SicknessPhoto = { id, childId: activeChild.id, episodeId, timestampUtc: now, caption, blob, storagePath, updatedAt: now };
     await db.photos.put(record);
     await bumpSync('photos', id, 'upsert', { ...record, blob: undefined });
-    showToast('Photo saved to doctor gallery');
+    showToast('Photo saved to gallery');
   }, [activeChild, settings.householdId, bumpSync, showToast]);
 
   const logRoutineDose = useCallback(async (routine: CustomRoutine) => {
@@ -544,7 +793,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const addFoodEntry = useCallback(async (entry: Omit<FoodEntry, 'id' | 'childId' | 'updatedAt'>) => {
     if (!activeChild) return;
     const now = new Date().toISOString();
-    const record: FoodEntry = { ...entry, id: uid('fo'), childId: activeChild.id, updatedAt: now };
+    const record: FoodEntry = {
+      ...entry,
+      timestampUtc: entry.timestampUtc ?? now,
+      id: uid('fo'),
+      childId: activeChild.id,
+      updatedAt: now
+    };
     await db.foods.put(record);
     setFoods((prev) => [...prev, record]);
     await bumpSync('foods', record.id, 'upsert', record);
@@ -680,6 +935,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Added ${store.trim()} ($${priceAud.toFixed(2)})`);
   }, [shopItems, bumpSync, showToast]);
 
+  const mergeShopItemListing = useCallback(async (existingId: string, store: string, priceAud: number, productUrl?: string, imageUrl?: string) => {
+    const existing = shopItems.find((s) => s.id === existingId) ?? (await db.shopItems.get(existingId));
+    if (!existing) return;
+    const now = new Date().toISOString();
+    const baseListings = existing.listings?.length
+      ? existing.listings
+      : [{ id: uid('ls'), store: existing.store, productUrl: existing.productUrl, currentPriceAud: existing.currentPriceAud, lastCheckedUtc: existing.lastCheckedUtc }];
+    const normalizedStore = store.trim().toLowerCase();
+    const foundIdx = baseListings.findIndex((l) => l.store.toLowerCase() === normalizedStore);
+    const nextListings = foundIdx >= 0
+      ? baseListings.map((l, i) => (i === foundIdx ? { ...l, productUrl: productUrl || l.productUrl, currentPriceAud: priceAud > 0 ? priceAud : l.currentPriceAud, lastCheckedUtc: now } : l))
+      : [...baseListings, { id: uid('ls'), store: store.trim(), productUrl, currentPriceAud: priceAud, lastCheckedUtc: now }];
+    const cheapest = [...nextListings].sort((a, b) => a.currentPriceAud - b.currentPriceAud)[0];
+    const updated: TrackedItem = {
+      ...existing,
+      imageUrl: existing.imageUrl ?? imageUrl,
+      listings: nextListings,
+      currentPriceAud: cheapest.currentPriceAud,
+      store: cheapest.store,
+      productUrl: cheapest.productUrl ?? existing.productUrl,
+      lastCheckedUtc: now,
+      updatedAt: now
+    };
+    await db.shopItems.put(updated);
+    setShopItems((prev) => prev.map((s) => (s.id === existingId ? updated : s)));
+    await bumpSync('shopItems', existingId, 'upsert', updated);
+    showToast(`Merged into ${existing.name}`);
+  }, [shopItems, bumpSync, showToast]);
+
   const deleteShopItem = useCallback(async (id: string) => {
     await db.shopItems.delete(id);
     setShopItems((prev) => prev.filter((s) => s.id !== id));
@@ -725,7 +1009,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const pulled = res.mode === 'supabase' ? await pullFromSupabase(settings.householdId) : 0;
     await reloadAll();
     if (res.mode === 'local') {
-      showToast('Running in local offline mode (unlock cloud sync in More)');
+      showToast('Cloud sync is locked (open Settings to unlock)');
     } else {
       showToast(`Synced: pushed ${res.flushed}, pulled ${pulled}`);
     }
@@ -761,27 +1045,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toast,
         dismissToast: () => setToast(null),
         showToast,
+        dismissAlert,
         setActiveChildId,
         addChild,
         deleteChild,
         setTheme,
         updateSettings,
         startSleep,
+        pauseSleep,
+        resumeSleep,
+        discardSleep,
+        saveSleep,
         stopSleep,
         updateSleep,
         deleteSleep,
         nudgeSleepStart,
+        toggleNursingSide,
+        saveNursingFeed,
+        discardFeed,
+        logBottleFeed,
         startFeed,
         stopFeed,
         updateFeed,
         deleteFeed,
         nudgeFeedStart,
         addNappy,
+        updateNappy,
         deleteNappy,
         addGrowth,
         deleteGrowth,
         addTemperature,
         addSicknessEpisode,
+        resolveSicknessEpisode,
+        deleteSicknessEpisode,
         addSicknessPhoto,
         logRoutineDose,
         addCustomRoutine,
@@ -793,6 +1089,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         restockShopItem,
         updateShopItemPrice,
         addStoreListing,
+        mergeShopItemListing,
         deleteShopItem,
         addPumpingLog,
         resetDemoData,

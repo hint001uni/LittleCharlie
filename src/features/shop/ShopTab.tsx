@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ExternalLink, Plus, Store, Tag, TrendingDown } from 'lucide-react';
+import { ExternalLink, Plus, Sparkles, Store, Tag, TrendingDown } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { cleanProductUrl, findDuplicateTrackedItem, parseProductFromUrl } from '@/domain/shopUrl';
 import { getLocalMonthKey } from '@/domain/time';
 import type { ShopCategory } from '@/types/models';
 
@@ -14,7 +15,7 @@ const AU_STORE_SEARCHES = [
 ];
 
 export function ShopTab() {
-  const { shopItems, expenses, addShopItem, restockShopItem, updateShopItemPrice, addStoreListing, deleteShopItem } = useApp();
+  const { shopItems, expenses, addShopItem, restockShopItem, updateShopItemPrice, addStoreListing, mergeShopItemListing, deleteShopItem, showToast } = useApp();
   const [selectedMonth, setSelectedMonth] = useState(getLocalMonthKey());
   const [showAdd, setShowAdd] = useState(false);
   const [addingStoreForId, setAddingStoreForId] = useState<string | null>(null);
@@ -23,6 +24,8 @@ export function ShopTab() {
   const [newStorePrice, setNewStorePrice] = useState('');
   const [newStoreUrl, setNewStoreUrl] = useState('');
   const [packUnits, setPackUnits] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [detecting, setDetecting] = useState(false);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ShopCategory>('nappies');
   const [store, setStore] = useState('Chemist Warehouse');
@@ -42,20 +45,66 @@ export function ShopTab() {
     return acc;
   }, {});
 
+  const duplicateMatch = name.trim() || url.trim()
+    ? findDuplicateTrackedItem(name, cleanProductUrl(url), shopItems)
+    : null;
+
+  async function handleAutoDetectUrl(rawUrl: string) {
+    if (!rawUrl.trim()) return;
+    setDetecting(true);
+    const parsed = parseProductFromUrl(rawUrl);
+    setUrl(parsed.cleanUrl);
+    if (parsed.store) setStore(parsed.store);
+    if (parsed.guessedName && !name.trim()) setName(parsed.guessedName);
+
+    // Best-effort Supabase Edge Function metadata fetch (falls back cleanly if blocked or local)
+    const supaUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    const supaKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+    if (supaUrl && supaKey) {
+      try {
+        const res = await fetch(`${supaUrl.replace(/\/$/, '')}/functions/v1/inspect-product`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: supaKey },
+          body: JSON.stringify({ url: parsed.cleanUrl })
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { blocked?: boolean; title?: string; imageUrl?: string; priceAud?: number };
+          if (!data.blocked) {
+            if (data.title) setName(data.title);
+            if (data.imageUrl) setImageUrl(data.imageUrl);
+            if (data.priceAud) {
+              setCurrent(data.priceAud.toFixed(2));
+              if (!baseline || baseline === '35.00') setBaseline(data.priceAud.toFixed(2));
+            }
+            showToast('Detected product details from URL');
+            setDetecting(false);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to local URL parser already applied above
+      }
+    }
+    showToast(`Cleaned link & detected ${parsed.store || 'store'}`);
+    setDetecting(false);
+  }
+
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
+    const cleaned = cleanProductUrl(url);
     await addShopItem({
       name: name.trim(),
       category,
       store: store.trim() || 'Chemist Warehouse',
-      productUrl: url.trim() || undefined,
+      productUrl: cleaned || undefined,
+      imageUrl: imageUrl.trim() || undefined,
       packUnits: Number(packUnits) > 0 ? Number(packUnits) : undefined,
       listings: [
         {
           id: `ls-${Date.now()}`,
           store: store.trim() || 'Chemist Warehouse',
-          productUrl: url.trim() || undefined,
+          productUrl: cleaned || undefined,
           currentPriceAud: Number(current) || Number(baseline) || 0,
           lastCheckedUtc: new Date().toISOString()
         }
@@ -67,6 +116,7 @@ export function ShopTab() {
     });
     setName('');
     setUrl('');
+    setImageUrl('');
     setPackUnits('');
     setShowAdd(false);
   }
@@ -134,6 +184,47 @@ export function ShopTab() {
       {showAdd && (
         <form onSubmit={handleAdd} className="surface-card rounded-2xl p-3.5 space-y-2.5">
           <div className="text-[14px] font-semibold">Add Tracked Item</div>
+          <div className="flex gap-1.5">
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="Paste AU product URL to auto-detect..."
+              className="flex-1 px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
+            />
+            <button
+              type="button"
+              disabled={detecting || !url.trim()}
+              onClick={() => void handleAutoDetectUrl(url)}
+              className="btn-press px-3 py-2 rounded-xl font-semibold inline-flex items-center gap-1 min-h-[44px] disabled:opacity-50"
+              style={{ backgroundColor: 'var(--shop-bg)', color: 'var(--shop)' }}
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <span>{detecting ? '...' : 'Detect'}</span>
+            </button>
+          </div>
+
+          {duplicateMatch && (
+            <div className="rounded-xl p-2.5 space-y-2" style={{ backgroundColor: 'var(--warn-bg)', border: '1px solid var(--warn)' }}>
+              <div>
+                Matches existing item <strong>{duplicateMatch.name}</strong>. Merge this store into it instead of creating a duplicate?
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await mergeShopItemListing(duplicateMatch.id, store || 'Store', Number(current) || Number(baseline) || 0, cleanProductUrl(url) || undefined, imageUrl || undefined);
+                  setName('');
+                  setUrl('');
+                  setImageUrl('');
+                  setShowAdd(false);
+                }}
+                className="btn-press w-full py-2 rounded-xl font-semibold min-h-[40px]"
+                style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
+              >
+                Merge into {duplicateMatch.name}
+              </button>
+            </div>
+          )}
+
           <input
             required
             value={name}
@@ -161,12 +252,6 @@ export function ShopTab() {
               className="px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
             />
           </div>
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="Product URL (optional, for daily price check)"
-            className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
-          />
           <div className="grid grid-cols-2 gap-2 tabular">
             <label className="space-y-1">
               <span style={{ color: 'var(--muted)' }}>Baseline Price ($)</span>
@@ -246,6 +331,17 @@ export function ShopTab() {
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="font-semibold">${ls.currentPriceAud.toFixed(2)}</span>
+                      {ls.productUrl && (
+                        <a
+                          href={cleanProductUrl(ls.productUrl)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg surface-card font-semibold inline-flex items-center gap-1 min-h-[36px]"
+                          style={{ color: 'var(--shop)' }}
+                        >
+                          Buy <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
