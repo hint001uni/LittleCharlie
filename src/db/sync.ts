@@ -3,6 +3,7 @@ import { db } from './database';
 import type { SyncQueueItem } from '@/types/models';
 
 let cachedClient: SupabaseClient | null = null;
+let flushInFlight: Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase' }> | null = null;
 
 export function isCloudConfigured(): boolean {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -59,6 +60,16 @@ export function compactSyncQueue(items: SyncQueueItem[]): SyncQueueItem[] {
 }
 
 export async function flushSyncQueue(householdId: string): Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase' }> {
+  if (flushInFlight) return flushInFlight;
+  flushInFlight = doFlushSyncQueue(householdId);
+  try {
+    return await flushInFlight;
+  } finally {
+    flushInFlight = null;
+  }
+}
+
+async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase' }> {
   const rawPending = await db.syncQueue.orderBy('id').toArray();
   const compacted = compactSyncQueue(rawPending);
 
@@ -115,10 +126,12 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
   if (error || !data) return 0;
 
   let applied = 0;
+  const pendingKeys = new Set((await db.syncQueue.toArray()).map((q) => `${q.table}:${q.recordId}`));
   await db.transaction('rw', db.tables, async () => {
     for (const row of data) {
       const table = db.tables.find((t) => t.name === row.record_type);
       if (!table || table.name === 'syncQueue') continue;
+      if (row.payload?.id && pendingKeys.has(`${table.name}:${row.payload.id}`)) continue;
       if (row.deleted && row.payload?.id) {
         await table.delete(row.payload.id);
       } else if (row.payload) {

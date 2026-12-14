@@ -20,6 +20,7 @@ export function ShopTab() {
   const [showAdd, setShowAdd] = useState(false);
   const [addingStoreForId, setAddingStoreForId] = useState<string | null>(null);
   const [searchingItemId, setSearchingItemId] = useState<string | null>(null);
+  const [editingPrice, setEditingPrice] = useState<{ itemId: string; listingId?: string; val: string } | null>(null);
   const [newStoreName, setNewStoreName] = useState('Woolworths');
   const [newStorePrice, setNewStorePrice] = useState('');
   const [newStoreUrl, setNewStoreUrl] = useState('');
@@ -357,17 +358,48 @@ export function ShopTab() {
                           Buy <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const val = window.prompt(`Update ${ls.store} AUD price:`, ls.currentPriceAud.toFixed(2));
-                          if (val && !Number.isNaN(Number(val))) updateShopItemPrice(item.id, Number(val), item.listings ? ls.id : undefined);
-                        }}
-                        className="px-2 py-1 rounded-lg surface-card min-h-[36px]"
-                        style={{ color: 'var(--muted)' }}
-                      >
-                        Edit
-                      </button>
+                      {editingPrice && editingPrice.itemId === item.id && editingPrice.listingId === (item.listings ? ls.id : undefined) ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const num = Number(editingPrice.val.trim());
+                            if (Number.isFinite(num) && num > 0) {
+                              updateShopItemPrice(item.id, num, editingPrice.listingId);
+                            }
+                            setEditingPrice(null);
+                          }}
+                          className="flex items-center gap-1"
+                        >
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            inputMode="decimal"
+                            value={editingPrice.val}
+                            onChange={(e) => setEditingPrice({ ...editingPrice, val: e.target.value })}
+                            className="w-16 px-2 py-1 rounded-lg surface-card tabular text-[12px] min-h-[36px]"
+                            autoFocus
+                          />
+                          <button type="submit" className="px-2 py-1 rounded-lg font-semibold min-h-[36px]" style={{ backgroundColor: 'var(--shop-bg)', color: 'var(--shop)' }}>
+                            OK
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingPrice({
+                              itemId: item.id,
+                              listingId: item.listings ? ls.id : undefined,
+                              val: ls.currentPriceAud.toFixed(2)
+                            })
+                          }
+                          className="px-2 py-1 rounded-lg surface-card min-h-[36px]"
+                          style={{ color: 'var(--muted)' }}
+                        >
+                          Edit
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

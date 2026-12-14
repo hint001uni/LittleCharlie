@@ -63,6 +63,10 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
   const [episodePhotos, setEpisodePhotos] = useState<(SicknessPhoto & { previewUrl: string })[]>([]);
   const [lightboxPhoto, setLightboxPhoto] = useState<(SicknessPhoto & { previewUrl: string }) | null>(null);
   const [doctorOpen, setDoctorOpen] = useState(false);
+  const [medFormOpen, setMedFormOpen] = useState(false);
+  const [medName, setMedName] = useState('Baby Panadol');
+  const [medDose, setMedDose] = useState('2.4 mL');
+  const [medHrs, setMedHrs] = useState('4');
 
   useEffect(() => {
     setSub(initialSub);
@@ -318,25 +322,61 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const medName = window.prompt('Medication name (e.g. Baby Panadol, Nurofen):', 'Baby Panadol');
-                    if (!medName?.trim()) return;
-                    const dose = window.prompt('Dose (e.g. 2.4 mL):', '2.4 mL') ?? '';
-                    const hrs = window.prompt('Minimum hours between doses:', '4') ?? '4';
-                    void addCustomRoutine({
-                      name: medName.trim(),
-                      category: 'medication',
-                      dose: dose.trim() || undefined,
-                      minIntervalHours: Number(hrs) || 4,
-                      startDate: getLocalDateKey()
-                    });
-                  }}
+                  onClick={() => setMedFormOpen((o) => !o)}
                   className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold min-h-[44px]"
                   style={{ color: 'var(--warn)' }}
                 >
                   + Med
                 </button>
               </div>
+              {medFormOpen && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!medName.trim()) return;
+                    await addCustomRoutine({
+                      name: medName.trim(),
+                      category: 'medication',
+                      dose: medDose.trim() || undefined,
+                      minIntervalHours: Number(medHrs) || 4,
+                      startDate: getLocalDateKey()
+                    });
+                    setMedFormOpen(false);
+                  }}
+                  className="surface-subtle rounded-xl p-2.5 space-y-2"
+                >
+                  <input
+                    value={medName}
+                    onChange={(e) => setMedName(e.target.value)}
+                    placeholder="Medication (e.g. Baby Panadol)"
+                    className="w-full px-3 py-2 rounded-lg surface-card min-h-[44px]"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      value={medDose}
+                      onChange={(e) => setMedDose(e.target.value)}
+                      placeholder="Dose"
+                      className="px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                    />
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      value={medHrs}
+                      onChange={(e) => setMedHrs(e.target.value)}
+                      placeholder="Hours"
+                      className="px-2.5 py-2 rounded-lg surface-card tabular min-h-[44px]"
+                    />
+                    <button
+                      type="submit"
+                      className="btn-press rounded-lg font-semibold min-h-[44px]"
+                      style={{ backgroundColor: 'var(--warn)', color: '#111318' }}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </form>
+              )}
 
               <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
                 <input

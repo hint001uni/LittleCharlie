@@ -69,6 +69,11 @@ export async function subscribeToWebPush(params: {
   const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
   if (!vapidPublicKey) return { ok: false, error: 'Push notifications are not configured on this deployment yet.' };
 
+  const client = await getSupabaseClient();
+  if (!client) return { ok: false, error: 'Cloud sync must be unlocked to register background push.' };
+  const { data: sessionData } = await client.auth.getSession();
+  if (!sessionData.session) return { ok: false, error: 'Sign in with your family passphrase first.' };
+
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return { ok: false, error: 'Notification permission was not granted.' };
 
@@ -83,10 +88,6 @@ export async function subscribeToWebPush(params: {
     }
 
     const json = sub.toJSON();
-    const client = await getSupabaseClient();
-    if (!client) return { ok: false, error: 'Cloud sync must be unlocked to register background push.' };
-    const { data: sessionData } = await client.auth.getSession();
-    if (!sessionData.session) return { ok: false, error: 'Sign in with your family passphrase first.' };
 
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Australia/Adelaide';
     const { error } = await client.from('push_subscriptions').upsert(
@@ -185,6 +186,18 @@ export async function schedulePushReminder(params: {
     );
   } catch {
     // Offline-first: never block local logging if push scheduling fails
+  }
+}
+
+export async function cancelPushReminder(id: string): Promise<void> {
+  try {
+    const client = await getSupabaseClient();
+    if (!client) return;
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return;
+    await client.from('push_reminders').delete().eq('id', id);
+  } catch {
+    // Best effort
   }
 }
 

@@ -37,7 +37,9 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!foodName.trim()) return;
-    const ts = fromLocalDateTimeInput(timeStr) ?? new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const parsedTs = fromLocalDateTimeInput(timeStr) ?? nowIso;
+    const ts = timeStr === toLocalDateTimeInput(nowIso) ? nowIso : parsedTs;
     await addFoodEntry({
       foodName: foodName.trim(),
       dateTried: getLocalDateKey(ts),

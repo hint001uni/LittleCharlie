@@ -62,6 +62,8 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
   const [feedModal, setFeedModal] = useState<{ open: boolean; tab: 'nursing' | 'bottle' }>({ open: false, tab: 'nursing' });
   const [nappyOpen, setNappyOpen] = useState(false);
   const [solidsOpen, setSolidsOpen] = useState(false);
+  const [pumpOpen, setPumpOpen] = useState(false);
+  const [pumpMl, setPumpMl] = useState('120');
   const [notifBannerDismissed, setNotifBannerDismissed] = useState(false);
 
   const activeSleep = sleeps.find((s) => !s.endUtc) ?? null;
@@ -362,27 +364,54 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
 
         {/* 5. Optional Pumping Tile */}
         {settings.pumpingEnabled && (
-          <button
-            type="button"
-            onClick={() => {
-              const val = window.prompt('Log pumped volume (mL):', '120');
-              if (val && !Number.isNaN(Number(val)) && Number(val) > 0) {
-                void addPumpingLog(Number(val), 'both', true);
-              }
-            }}
-            className="btn-press w-full rounded-2xl px-5 py-4 flex items-center justify-between gap-3 text-left min-h-[72px]"
-            style={{ backgroundColor: 'var(--tile-pump-bg)', color: 'var(--tile-pump-fg)' }}
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <Milk className="w-7 h-7 shrink-0 opacity-85" strokeWidth={2} aria-hidden="true" />
-              <div className="min-w-0">
-                <div className="text-[17px] font-bold leading-tight">Pumping</div>
-                <div className="text-[13px] font-medium mt-0.5 tabular truncate" style={{ color: 'var(--tile-pump-sub)' }}>
-                  {lastPump ? `${formatDurationMinutes(diffMinutesUtc(lastPump.timestampUtc))} ago · ${lastPump.amountMl} mL` : 'Log expressed stash'}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setPumpOpen((o) => !o)}
+              className="btn-press w-full rounded-2xl px-5 py-4 flex items-center justify-between gap-3 text-left min-h-[72px]"
+              style={{ backgroundColor: 'var(--tile-pump-bg)', color: 'var(--tile-pump-fg)' }}
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <Milk className="w-7 h-7 shrink-0 opacity-85" strokeWidth={2} aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-[17px] font-bold leading-tight">Pumping</div>
+                  <div className="text-[13px] font-medium mt-0.5 tabular truncate" style={{ color: 'var(--tile-pump-sub)' }}>
+                    {lastPump ? `${formatDurationMinutes(diffMinutesUtc(lastPump.timestampUtc))} ago · ${lastPump.amountMl} mL` : 'Log expressed stash'}
+                  </div>
                 </div>
               </div>
-            </div>
-          </button>
+            </button>
+            {pumpOpen && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const num = Number(pumpMl);
+                  if (!Number.isFinite(num) || num <= 0) return;
+                  await addPumpingLog(num, 'both', true);
+                  setPumpOpen(false);
+                }}
+                className="surface-card rounded-2xl p-3 flex items-center gap-2"
+              >
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={pumpMl}
+                  onChange={(e) => setPumpMl(e.target.value)}
+                  placeholder="Volume (mL)"
+                  aria-label="Pumped volume in mL"
+                  className="flex-1 px-3 py-2 rounded-xl surface-subtle tabular min-h-[44px]"
+                />
+                <button
+                  type="submit"
+                  className="btn-press px-4 py-2 rounded-xl font-semibold min-h-[44px]"
+                  style={{ backgroundColor: 'var(--tile-pump-bg)', color: 'var(--tile-pump-fg)' }}
+                >
+                  Log mL
+                </button>
+              </form>
+            )}
+          </div>
         )}
 
         {/* 6. Optional Sickness & Doctor Tile */}

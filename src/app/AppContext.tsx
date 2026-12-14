@@ -13,7 +13,7 @@ import {
 import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { predictSchedule } from '@/domain/predictions';
 import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
-import { schedulePushReminder } from '@/sync/push';
+import { cancelPushReminder, schedulePushReminder } from '@/sync/push';
 import type {
   AppSettings,
   BreastSide,
@@ -424,8 +424,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.delete(id);
     setSleeps((prev) => prev.filter((s) => s.id !== id));
     await bumpSync('sleeps', id, 'delete');
+    if (activeChild) void cancelPushReminder(`nap-${activeChild.id}`);
     showToast('Sleep timer reset');
-  }, [bumpSync, showToast]);
+  }, [activeChild, bumpSync, showToast]);
 
   const saveSleep = useCallback(async (id: string, patch?: Partial<Pick<SleepLog, 'startUtc' | 'endUtc' | 'kind' | 'notes'>>) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
@@ -488,6 +489,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.delete(id);
     setSleeps((prev) => prev.filter((s) => s.id !== id));
     await bumpSync('sleeps', id, 'delete');
+    void cancelPushReminder(`nap-${existing.childId}`);
     showToast('Sleep deleted', async () => {
       await db.sleeps.put(existing);
       setSleeps((prev) => [...prev, existing]);
@@ -836,6 +838,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.routines.put(updated);
     setRoutines((prev) => prev.map((r) => (r.id === id ? updated : r)));
     await bumpSync('routines', id, 'upsert', updated);
+    void cancelPushReminder(`med-${existing.childId}-${existing.id}`);
     showToast(`Ended routine: ${existing.name}`);
   }, [routines, bumpSync, showToast]);
 

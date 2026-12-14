@@ -723,9 +723,9 @@ export function TrackTab() {
       )}
 
       {/* Reusable Edit Modals */}
-      <SleepModal open={Boolean(editingSleep)} editing={editingSleep} onClose={() => setEditingSleep(null)} />
-      <FeedModal open={Boolean(editingFeed)} editing={editingFeed} onClose={() => setEditingFeed(null)} />
-      <NappyModal open={Boolean(editingNappy)} editing={editingNappy} onClose={() => setEditingNappy(null)} />
+      <SleepModal open={Boolean(editingSleep)} editing={editingSleep} onClose={() => { setEditingSleep(null); setSelectedItem(null); }} />
+      <FeedModal open={Boolean(editingFeed)} editing={editingFeed} onClose={() => { setEditingFeed(null); setSelectedItem(null); }} />
+      <NappyModal open={Boolean(editingNappy)} editing={editingNappy} onClose={() => { setEditingNappy(null); setSelectedItem(null); }} />
     </div>
   );
 }

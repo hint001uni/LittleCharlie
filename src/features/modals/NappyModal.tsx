@@ -65,7 +65,11 @@ export function NappyModal({ open, editing, onClose }: NappyModalProps) {
     : 'none';
 
   async function handleSave() {
-    const ts = fromLocalDateTimeInput(timeStr) ?? new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const parsedTs = fromLocalDateTimeInput(timeStr) ?? nowIso;
+    const ts = editing
+      ? (timeStr === toLocalDateTimeInput(editing.timestampUtc) ? editing.timestampUtc : parsedTs)
+      : (timeStr === toLocalDateTimeInput(nowIso) ? nowIso : parsedTs);
     const payload = {
       mode,
       wet,
