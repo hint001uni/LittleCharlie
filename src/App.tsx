@@ -167,8 +167,12 @@ function AppShell() {
     <div className="h-[100dvh] flex flex-col max-w-[480px] mx-auto relative overflow-hidden">
       {/* Fixed Top Bar */}
       <header
-        className="shrink-0 z-20 px-4 pt-3 pb-2.5 flex items-center justify-between border-b"
-        style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+        className="shrink-0 z-20 px-4 pb-2.5 flex items-center justify-between border-b"
+        style={{
+          backgroundColor: 'var(--bg)',
+          borderColor: 'var(--border)',
+          paddingTop: 'max(0.75rem, env(safe-area-inset-top))'
+        }}
       >
         <button
           type="button"
@@ -245,7 +249,10 @@ function AppShell() {
           aria-modal="true"
           aria-label="Settings"
         >
-          <header className="shrink-0 px-4 pt-3 pb-2.5 flex items-center justify-between border-b" style={{ borderColor: 'var(--border)' }}>
+          <header
+            className="shrink-0 px-4 pb-2.5 flex items-center justify-between border-b"
+            style={{ borderColor: 'var(--border)', paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+          >
             <h2 className="text-[16px] font-semibold">Settings</h2>
             <button
               type="button"
@@ -290,8 +297,13 @@ function AppShell() {
       {/* Minimalist 4-Tab Bottom Navigation */}
       <nav
         aria-label="Primary navigation"
-        className="shrink-0 z-20 px-2 pt-1.5 pb-3 grid grid-cols-4 gap-1 border-t"
-        style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)', backdropFilter: 'blur(12px)' }}
+        className="shrink-0 z-20 px-2 pt-1.5 grid grid-cols-4 gap-1 border-t"
+        style={{
+          backgroundColor: 'var(--nav-bg)',
+          borderColor: 'var(--border)',
+          backdropFilter: 'blur(12px)',
+          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))'
+        }}
       >
         {navItems.map((item) => {
           const Icon = item.icon;
