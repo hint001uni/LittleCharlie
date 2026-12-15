@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Pause, Pencil, Play, RotateCcw, X } from 'lucide-react';
+import { Pause, Pencil, Play, RotateCcw, Thermometer, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { SleepwearGuide } from '@/features/health/SleepwearGuide';
 import { formatClockSeconds } from '@/domain/time';
 import {
   fromLocalDateTimeInput,
@@ -30,6 +31,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   const [kind, setKind] = useState<'nap' | 'night'>('nap');
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
+  const [togOpen, setTogOpen] = useState(false);
 
   // Sync local form fields when modal opens or activeSleep changes
   useEffect(() => {
@@ -308,7 +310,14 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
                 Delete
               </button>
             ) : (
-              <span />
+              <button
+                type="button"
+                onClick={() => setTogOpen(true)}
+                className="btn-press px-3 py-2 rounded-xl flex items-center gap-1.5 text-[14px] font-medium min-h-[44px]"
+                style={{ color: 'var(--sleep)' }}
+              >
+                <Thermometer className="w-4 h-4" /> TOG Guide
+              </button>
             )}
 
             <button
@@ -331,6 +340,36 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
           </button>
         </div>
       </div>
+
+      {/* Inline 1-tap TOG Sleepwear Guide Sheet */}
+      {togOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col max-w-[480px] mx-auto"
+          style={{
+            backgroundColor: 'var(--bg)',
+            paddingTop: 'env(safe-area-inset-top)',
+            paddingBottom: 'env(safe-area-inset-bottom)'
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sleepwear TOG Guide"
+        >
+          <header className="shrink-0 px-4 pt-3 pb-2.5 flex items-center justify-between border-b" style={{ borderColor: 'var(--border)' }}>
+            <h2 className="text-[16px] font-semibold">Sleepwear TOG Guide</h2>
+            <button
+              type="button"
+              onClick={() => setTogOpen(false)}
+              aria-label="Close TOG guide"
+              className="btn-press w-11 h-11 rounded-full flex items-center justify-center"
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </header>
+          <div className="flex-1 overflow-y-auto px-4 py-4">
+            <SleepwearGuide />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

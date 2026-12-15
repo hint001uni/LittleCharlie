@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { PhotoLightbox } from '@/components/PhotoLightbox';
+import { SleepwearGuide } from '@/features/health/SleepwearGuide';
 import { searchHealthArticles } from '@/domain/healthSearch';
 import { compressImageToBlob } from '@/domain/photoCompression';
 import { getAgeBaseline } from '@/domain/predictions';
@@ -22,7 +23,7 @@ import { formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time
 import { getScheduleForState } from '@/domain/vaccines';
 import type { SicknessPhoto } from '@/types/models';
 
-export type HealthSubTab = 'sickness' | 'qa' | 'vaccines' | 'insights';
+export type HealthSubTab = 'sickness' | 'qa' | 'sleepwear' | 'vaccines' | 'insights';
 
 export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) {
   const {
@@ -135,6 +136,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
   const tabs: { id: HealthSubTab; label: string }[] = [
     { id: 'qa', label: 'Q&A' },
     { id: 'sickness', label: 'Sickness' },
+    { id: 'sleepwear', label: 'Sleepwear' },
     { id: 'vaccines', label: 'Vaccines' },
     { id: 'insights', label: 'Insights' }
   ];
@@ -142,13 +144,13 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
   return (
     <div className="space-y-3.5 text-[13px]">
       {/* Health Sub-Tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl surface-subtle">
+      <div className="flex gap-1 p-1 rounded-2xl surface-subtle overflow-x-auto whitespace-nowrap">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSub(t.id)}
-            className="btn-press py-2 rounded-xl font-semibold min-h-[42px]"
+            className="btn-press flex-1 px-3 py-2 rounded-xl font-semibold min-h-[44px] shrink-0"
             style={
               sub === t.id
                 ? { backgroundColor: 'var(--card)', color: 'var(--text)' }
@@ -159,6 +161,9 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
           </button>
         ))}
       </div>
+
+      {/* SLEEPWEAR / TOG DRESSING GUIDE */}
+      {sub === 'sleepwear' && <SleepwearGuide />}
 
       {/* OFFLINE AU HEALTH Q&A */}
       {sub === 'qa' && (
