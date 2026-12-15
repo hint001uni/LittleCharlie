@@ -90,3 +90,49 @@ test('end-to-end flows: Sleep pause/review/save, Nappy returns Home, persistent 
   await expect(page.getByText('Tummy Time Timer')).toBeVisible();
   await expect(page.getByText('Milestones Checklist')).toBeVisible();
 });
+
+test('mobile back button / edge-swipe navigation stack and double-back guard on Home', async ({ page }) => {
+  await page.goto('/?demo=1');
+  await expect(page.getByRole('button', { name: /Sleep/i }).first()).toBeVisible();
+
+  // 1. Nested overlays: Home -> Add sleep -> TOG Guide -> Back closes TOG -> Back closes Sleep
+  await page.getByRole('button', { name: /Sleep/i }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Add sleep' })).toBeVisible();
+  await page.getByRole('button', { name: /TOG Guide/i }).click();
+  await expect(page.getByRole('dialog', { name: 'Sleepwear TOG Guide' })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'Sleepwear TOG Guide' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Add sleep' })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'Add sleep' })).toHaveCount(0);
+
+  // 2. Settings drawer: open -> Back closes Settings
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+
+  // 3. Tab history stack: Home -> Reports -> Health -> Shop -> Back -> Health -> Back -> Reports -> Back -> Home
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^week$/i })).toBeVisible();
+  await page.getByRole('button', { name: 'Health', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sleepwear', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Shop', exact: true }).click();
+  await expect(page.getByText('Monthly Spend')).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Sleepwear', exact: true })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('button', { name: /^week$/i })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('button', { name: /Sleep/i }).first()).toBeVisible();
+
+  // 4. First Back on Home shows "Press back again to exit" and keeps user in app
+  await page.goBack();
+  await expect(page.getByRole('status')).toContainText('Press back again to exit');
+  await expect(page.getByRole('button', { name: /Sleep/i }).first()).toBeVisible();
+});
