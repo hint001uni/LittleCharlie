@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pause, Pencil, Play, RotateCcw, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { useBackClose } from '@/app/backNav';
 import { formatClockSeconds } from '@/domain/time';
 import {
   fromLocalDateTimeInput,
@@ -41,6 +42,8 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
   const [startStr, setStartStr] = useState('');
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
+
+  useBackClose(open, onClose);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {

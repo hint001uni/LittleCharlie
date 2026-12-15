@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pause, Pencil, Play, RotateCcw, Thermometer, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { useBackClose } from '@/app/backNav';
 import { SleepwearGuide } from '@/features/health/SleepwearGuide';
 import { formatClockSeconds } from '@/domain/time';
 import {
@@ -33,6 +34,9 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
   const [togOpen, setTogOpen] = useState(false);
+
+  useBackClose(open, onClose);
+  useBackClose(togOpen, () => setTogOpen(false));
 
   // Sync local form fields when modal opens or activeSleep changes
   useEffect(() => {

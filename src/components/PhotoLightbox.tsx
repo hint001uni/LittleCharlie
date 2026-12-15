@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { X, ZoomIn, ZoomOut } from 'lucide-react';
+import { useBackClose } from '@/app/backNav';
 
 interface PhotoLightboxProps {
   src: string;
@@ -11,6 +12,7 @@ interface PhotoLightboxProps {
 export function PhotoLightbox({ src, caption, subtitle, onClose }: PhotoLightboxProps) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  useBackClose(true, onClose);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchStart = useRef<{ dist: number; scale: number } | null>(null);
   const dragStart = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);

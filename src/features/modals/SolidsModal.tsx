@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { useBackClose } from '@/app/backNav';
 import { getFoodRevisitRecommendations } from '@/domain/alerts';
 import { getLocalDateKey } from '@/domain/time';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/domain/timers';
@@ -31,6 +32,8 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
   const [reaction, setReaction] = useState<FoodReactionType>('none');
   const [notes, setNotes] = useState('');
   const [showAllRevisit, setShowAllRevisit] = useState(false);
+
+  useBackClose(open, onClose);
 
   useEffect(() => {
     if (!open) return;

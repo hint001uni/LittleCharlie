@@ -18,6 +18,7 @@ import {
   Stethoscope
 } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { useBackClose } from '@/app/backNav';
 import { PhotoLightbox } from '@/components/PhotoLightbox';
 import { SleepwearGuide } from '@/features/health/SleepwearGuide';
 import { searchHealthArticles } from '@/domain/healthSearch';
@@ -125,6 +126,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
   const [episodePhotos, setEpisodePhotos] = useState<(SicknessPhoto & { previewUrl: string })[]>([]);
   const [lightboxPhoto, setLightboxPhoto] = useState<(SicknessPhoto & { previewUrl: string }) | null>(null);
   const [doctorOpen, setDoctorOpen] = useState(false);
+  useBackClose(doctorOpen, () => setDoctorOpen(false));
   const [medFormOpen, setMedFormOpen] = useState(false);
   const [medName, setMedName] = useState('Baby Panadol');
   const [medDose, setMedDose] = useState('2.4 mL');

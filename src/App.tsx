@@ -1,6 +1,7 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, Heart, PlusCircle, Settings, ShoppingBag, X } from 'lucide-react';
 import { AppProvider, useApp } from '@/app/AppContext';
+import { consumeProgrammaticPop, popTopOverlay, useBackClose } from '@/app/backNav';
 import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { TodayTab } from '@/features/today/TodayTab';
 import type { AuState, Sex } from '@/types/models';
@@ -134,10 +135,95 @@ function FirstRunSetup() {
 }
 
 function AppShell() {
-  const { ready, activeChild, childrenList, setActiveChildId, cloudAuth, pendingSyncCount, toast, dismissToast, triggerSync } = useApp();
+  const { ready, activeChild, childrenList, setActiveChildId, cloudAuth, pendingSyncCount, toast, dismissToast, triggerSync, showToast } = useApp();
   const [tab, setTab] = useState<TabId>('home');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [healthSub, setHealthSub] = useState<HealthSubTab>('qa');
+
+  const tabRef = useRef<TabId>(tab);
+  tabRef.current = tab;
+  const tabHistoryRef = useRef<TabId[]>([]);
+  const rearmTimerRef = useRef<number | null>(null);
+
+  // Register Settings drawer with mobile back button / edge-swipe stack
+  useBackClose(settingsOpen, () => setSettingsOpen(false));
+
+  const navigateTab = useCallback((next: TabId) => {
+    const prev = tabRef.current;
+    if (next === prev) return;
+    const hist = tabHistoryRef.current;
+    if (hist[hist.length - 1] !== prev) {
+      hist.push(prev);
+      if (hist.length > 10) hist.shift();
+    }
+    setTab(next);
+    if (rearmTimerRef.current) {
+      window.clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = null;
+    }
+    try {
+      if (window.history.state?.lc !== 'guard') {
+        window.history.pushState({ lc: 'guard' }, '');
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  // Mobile hardware Back button / edge-swipe navigation:
+  // 1) Close open modal/drawer -> 2) Go to previous tab -> 3) Go to Home -> 4) Double-back on Home to minimize
+  useEffect(() => {
+    try {
+      if (!window.history.state?.lc) {
+        window.history.replaceState({ lc: 'root' }, '');
+        window.history.pushState({ lc: 'guard' }, '');
+      }
+    } catch { /* ignore */ }
+
+    const onPopState = () => {
+      if (consumeProgrammaticPop()) return;
+
+      // 1. Close topmost open modal/drawer/lightbox
+      if (popTopOverlay()) {
+        return;
+      }
+
+      // 2. Return to previous tab in history
+      if (tabHistoryRef.current.length > 0) {
+        const prevTab = tabHistoryRef.current.pop()!;
+        setTab(prevTab);
+        try {
+          window.history.pushState({ lc: 'guard' }, '');
+        } catch { /* ignore */ }
+        return;
+      }
+
+      // 3. If not on Home, return to Home first
+      if (tabRef.current !== 'home') {
+        setTab('home');
+        try {
+          window.history.pushState({ lc: 'guard' }, '');
+        } catch { /* ignore */ }
+        return;
+      }
+
+      // 4. Already on Home with no overlays: stay on 'root' for 2s so a 2nd Back press minimizes the app
+      showToast('Press back again to exit');
+      if (rearmTimerRef.current) window.clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = window.setTimeout(() => {
+        rearmTimerRef.current = null;
+        try {
+          if (window.history.state?.lc === 'root') {
+            window.history.pushState({ lc: 'guard' }, '');
+          }
+        } catch { /* ignore */ }
+      }, 2000);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (rearmTimerRef.current) window.clearTimeout(rearmTimerRef.current);
+    };
+  }, [showToast]);
 
   if (!ready) {
     return (
@@ -229,7 +315,7 @@ function AppShell() {
           <TodayTab
             onOpenSickness={() => {
               setHealthSub('sickness');
-              setTab('health');
+              navigateTab('health');
             }}
           />
         )}
@@ -313,7 +399,7 @@ function AppShell() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => navigateTab(item.id)}
               className="btn-press flex flex-col items-center justify-center py-1 rounded-xl min-h-[50px]"
               style={{
                 color: active ? 'var(--cta-save-bg)' : 'var(--muted)'

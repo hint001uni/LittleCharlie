@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Cloud, Droplet, Sparkles, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { useBackClose } from '@/app/backNav';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/domain/timers';
 import type { NappyLog, PoopColor, PoopConsistency, PoopSize, WetLevel } from '@/types/models';
 
@@ -32,6 +33,8 @@ export function NappyModal({ open, editing, onClose }: NappyModalProps) {
   const [color, setColor] = useState<PoopColor>('mustard');
   const [consistency, setConsistency] = useState<PoopConsistency>('soft');
   const [notes, setNotes] = useState('');
+
+  useBackClose(open, onClose);
 
   useEffect(() => {
     if (!open) return;
