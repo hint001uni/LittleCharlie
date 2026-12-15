@@ -68,14 +68,25 @@ test('end-to-end flows: Sleep pause/review/save, Nappy returns Home, persistent 
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog', { name: 'Add nappy' })).toHaveCount(0);
 
+  // Solids modal: AU Top-9 Allergens chips
+  await page.getByRole('button', { name: /Solids/i }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Add solids' })).toBeVisible();
+  await expect(page.getByText('AU Top-9 Allergens')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+
   // Reports: Day / Week / List / Summary
-  await page.getByRole('button', { name: 'Reports' }).click();
-  await expect(page.getByRole('button', { name: 'Week' })).toBeVisible();
-  await page.getByRole('button', { name: 'Summary' }).click();
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^week$/i })).toBeVisible();
+  await page.getByRole('button', { name: /^summary$/i }).click();
   await expect(page.getByText('7d Avg Sleep')).toBeVisible();
 
-  // Health sub-tabs & Offline AU Q&A
-  await page.getByRole('button', { name: 'Health' }).click();
+  // Health sub-tabs: Q&A, Sleepwear TOG Guide, Insights (Tummy Time & Milestones)
+  await page.getByRole('button', { name: 'Health', exact: true }).click();
   await page.getByLabel('Search offline Australian health guidance').fill('fever');
   await expect(page.getByText('Fever in babies and children')).toBeVisible();
+  await page.getByRole('button', { name: 'Sleepwear', exact: true }).click();
+  await expect(page.getByText('Nursery Room Temp')).toBeVisible();
+  await page.getByRole('button', { name: 'Insights', exact: true }).click();
+  await expect(page.getByText('Tummy Time Timer')).toBeVisible();
+  await expect(page.getByText('Milestones Checklist')).toBeVisible();
 });

@@ -52,14 +52,59 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     showToast
   } = useApp();
 
-  const [tummyRunning, setTummyRunning] = useState(false);
-  const [tummySec, setTummySec] = useState(0);
+  const [tummyStartMs, setTummyStartMs] = useState<number | null>(() => {
+    try {
+      const v = Number(localStorage.getItem('lc-tummy-start-ms'));
+      return Number.isFinite(v) && v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  });
+  const [tummyAccSec, setTummyAccSec] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('lc-tummy-acc-sec'));
+      return Number.isFinite(v) && v > 0 ? v : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [tummyTick, setTummyTick] = useState(0);
+  const tummyRunning = tummyStartMs !== null;
+  const tummySec = tummyAccSec + (tummyStartMs ? Math.max(0, Math.floor((Date.now() - tummyStartMs) / 1000)) : 0);
+  void tummyTick;
 
   useEffect(() => {
     if (!tummyRunning) return;
-    const id = setInterval(() => setTummySec((s) => s + 1), 1000);
+    const id = setInterval(() => setTummyTick((t) => t + 1), 1000);
     return () => clearInterval(id);
   }, [tummyRunning]);
+
+  function toggleTummy() {
+    if (tummyStartMs) {
+      const total = tummyAccSec + Math.max(0, Math.floor((Date.now() - tummyStartMs) / 1000));
+      setTummyAccSec(total);
+      setTummyStartMs(null);
+      try {
+        localStorage.setItem('lc-tummy-acc-sec', String(total));
+        localStorage.removeItem('lc-tummy-start-ms');
+      } catch { /* ignore */ }
+    } else {
+      const now = Date.now();
+      setTummyStartMs(now);
+      try {
+        localStorage.setItem('lc-tummy-start-ms', String(now));
+      } catch { /* ignore */ }
+    }
+  }
+
+  function resetTummy() {
+    setTummyStartMs(null);
+    setTummyAccSec(0);
+    try {
+      localStorage.removeItem('lc-tummy-start-ms');
+      localStorage.removeItem('lc-tummy-acc-sec');
+    } catch { /* ignore */ }
+  }
 
   const [sub, setSub] = useState<HealthSubTab>(initialSub);
   const [query, setQuery] = useState('');
@@ -112,7 +157,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
       active = false;
       for (const u of createdUrls) URL.revokeObjectURL(u);
     };
-  }, [selectedEpisode?.id, loadEpisodePhotos]);
+  }, [selectedEpisode?.id, loadEpisodePhotos, sicknesses]);
 
   const episodeTemps = useMemo(
     () =>
@@ -377,7 +422,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                       value={medDose}
                       onChange={(e) => setMedDose(e.target.value)}
                       placeholder="Dose"
-                      className="px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
                     />
                     <input
                       type="number"
@@ -386,12 +431,12 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                       value={medHrs}
                       onChange={(e) => setMedHrs(e.target.value)}
                       placeholder="Hours"
-                      className="px-2.5 py-2 rounded-lg surface-card tabular min-h-[44px]"
+                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card tabular min-h-[44px]"
                     />
                     <button
                       type="submit"
                       className="btn-press rounded-lg font-semibold min-h-[44px]"
-                      style={{ backgroundColor: 'var(--warn)', color: '#111318' }}
+                      style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
                     >
                       Save
                     </button>
@@ -559,10 +604,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
               {tummySec > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setTummyRunning(false);
-                    setTummySec(0);
-                  }}
+                  onClick={resetTummy}
                   aria-label="Reset tummy time"
                   className="btn-press w-11 h-11 rounded-xl surface-subtle flex items-center justify-center"
                 >
@@ -571,7 +613,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
               )}
               <button
                 type="button"
-                onClick={() => setTummyRunning((r) => !r)}
+                onClick={toggleTummy}
                 className="btn-press px-4 py-2 rounded-xl font-semibold min-h-[44px] flex items-center gap-1.5"
                 style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
               >

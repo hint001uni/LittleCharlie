@@ -223,8 +223,11 @@ export function TrackTab() {
       byKey.set(d.dateKey, { dateKey: d.dateKey, label: `${d.weekday} ${d.dayNum}`, sleepMins: 0, feeds: 0, formulaMl: 0, wet: 0, poo: 0 });
     }
     for (const s of sleeps) {
-      const b = byKey.get(getLocalDateKey(s.startUtc));
-      if (b && s.endUtc) b.sleepMins += Math.round(getSleepElapsedSeconds(s) / 60);
+      if (!s.endUtc) continue;
+      for (const seg of splitSleepByLocalDate(s)) {
+        const b = byKey.get(seg.dateKey);
+        if (b) b.sleepMins += seg.durationMins;
+      }
     }
     for (const f of feeds) {
       const b = byKey.get(getLocalDateKey(f.startUtc));
@@ -398,9 +401,9 @@ export function TrackTab() {
               <input type="date" value={growthDate} onChange={(e) => setGrowthDate(e.target.value)} aria-label="Measurement date" className="px-2.5 py-1.5 rounded-xl surface-subtle tabular min-h-[40px]" />
             </div>
             <div className="grid grid-cols-3 gap-2 tabular">
-              <input type="number" step="0.01" value={wKg} onChange={(e) => setWKg(e.target.value)} placeholder="Weight kg" className="px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
-              <input type="number" step="0.1" value={lCm} onChange={(e) => setLCm(e.target.value)} placeholder="Length cm" className="px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
-              <input type="number" step="0.1" value={hCm} onChange={(e) => setHCm(e.target.value)} placeholder="Head cm" className="px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
+              <input type="number" step="0.01" value={wKg} onChange={(e) => setWKg(e.target.value)} placeholder="Weight kg" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
+              <input type="number" step="0.1" value={lCm} onChange={(e) => setLCm(e.target.value)} placeholder="Length cm" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
+              <input type="number" step="0.1" value={hCm} onChange={(e) => setHCm(e.target.value)} placeholder="Head cm" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
             </div>
             <button type="submit" className="btn-press w-full py-3 rounded-full font-bold min-h-[46px]" style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}>
               Save Growth Record
@@ -467,11 +470,11 @@ export function TrackTab() {
           {/* Horizontal Calendar Week Strip (Screenshot 6) */}
           <div className="surface-card rounded-2xl p-2.5 space-y-2">
             <div className="flex items-center justify-between px-1">
-              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, -7))} aria-label="Previous week" className="btn-press w-9 h-9 rounded-full flex items-center justify-center surface-subtle">
+              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, -7))} aria-label="Previous week" className="btn-press w-11 h-11 rounded-full flex items-center justify-center surface-subtle">
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <span className="font-semibold text-[14px]">{selectedMonthLabel}</span>
-              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, 7))} aria-label="Next week" className="btn-press w-9 h-9 rounded-full flex items-center justify-center surface-subtle">
+              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, 7))} aria-label="Next week" className="btn-press w-11 h-11 rounded-full flex items-center justify-center surface-subtle">
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -503,7 +506,10 @@ export function TrackTab() {
 
           {/* Pinned Tapped Block Detail Callout (always visible above bottom nav) */}
           {selectedItem && (
-            <div className="fixed left-4 right-4 bottom-20 max-w-[448px] mx-auto z-30 surface-card rounded-2xl p-3 shadow-xl flex items-center justify-between gap-2">
+            <div
+              className="fixed left-4 right-4 max-w-[448px] mx-auto z-30 surface-card rounded-2xl p-3 shadow-xl flex items-center justify-between gap-2"
+              style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom))' }}
+            >
               <div className="min-w-0">
                 <div className="font-semibold text-[14px] truncate">{selectedItem.title}</div>
                 <div className="truncate" style={{ color: 'var(--muted)' }}>{selectedItem.detail}</div>

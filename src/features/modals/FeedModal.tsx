@@ -310,6 +310,7 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
                 type="button"
                 onClick={async () => {
                   await discardFeed(activeNursing.id);
+                  await clearActiveTimerNotification('lc-active-feed');
                   onClose();
                 }}
                 className="btn-press px-3 py-2 rounded-xl flex items-center gap-1.5 text-[14px] font-medium min-h-[44px]"

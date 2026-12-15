@@ -1,5 +1,5 @@
 // Compresses photos to compact binary Blobs (saves ~33% IndexedDB space vs base64 strings)
-export async function compressImageToBlob(file: File, maxDimension = 1600, quality = 0.78): Promise<Blob> {
+export async function compressImageToBlob(file: File, maxDimension = 1024, quality = 0.72): Promise<Blob> {
   const objectUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {

@@ -11,7 +11,17 @@ interface SolidsModalProps {
   onClose: () => void;
 }
 
-const AU_TOP_9_ALLERGENS = ['Egg', 'Peanut', 'Dairy', 'Soy', 'Wheat', 'Sesame', 'Tree Nuts', 'Fish', 'Shellfish'] as const;
+const AU_TOP_9_ALLERGENS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  { label: 'Egg', pattern: /\b(egg|eggs|omelette|scrambled)\b/i },
+  { label: 'Peanut', pattern: /\b(peanut|peanuts)\b/i },
+  { label: 'Dairy', pattern: /\b(dairy|milk|yogurt|yoghurt|cheese|butter|custard|ricotta)\b/i },
+  { label: 'Soy', pattern: /\b(soy|soya|tofu|edamame)\b/i },
+  { label: 'Wheat', pattern: /\b(wheat|bread|pasta|weet-bix|weetbix|toast|couscous)\b/i },
+  { label: 'Sesame', pattern: /\b(sesame|tahini|hummus)\b/i },
+  { label: 'Tree Nuts', pattern: /\b(tree nuts?|almond|cashew|walnut|pecan|pistachio|hazelnut|macadamia|brazil nut)\b/i },
+  { label: 'Fish', pattern: /\b(fish|salmon|tuna|cod|barramundi|snapper|sardine|flathead)\b/i },
+  { label: 'Shellfish', pattern: /\b(shellfish|prawn|shrimp|crab|lobster|mussel|oyster|scallop)\b/i }
+];
 
 export function SolidsModal({ open, onClose }: SolidsModalProps) {
   const { foods, addFoodEntry } = useApp();
@@ -112,12 +122,12 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
             <div className="flex items-center justify-between">
               <span className="font-semibold" style={{ color: 'var(--muted)' }}>AU Top-9 Allergens</span>
               <span className="text-[12px] tabular" style={{ color: 'var(--muted)' }}>
-                {AU_TOP_9_ALLERGENS.filter((a) => foods.some((f) => f.foodName.toLowerCase().includes(a.toLowerCase()))).length}/9 tried
+                {AU_TOP_9_ALLERGENS.filter((a) => foods.some((f) => a.pattern.test(f.foodName))).length}/9 tried
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {AU_TOP_9_ALLERGENS.map((allergen) => {
-                const matches = foods.filter((f) => f.foodName.toLowerCase().includes(allergen.toLowerCase()));
+                const matches = foods.filter((f) => allergen.pattern.test(f.foodName));
                 const hasReaction = matches.some((f) => f.reaction === 'allergy' || f.reaction === 'sensitivity');
                 const tried = matches.length > 0;
                 const style = hasReaction
@@ -127,13 +137,13 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
                   : { backgroundColor: 'var(--card-2)', color: 'var(--muted)', border: '1px solid var(--border)' };
                 return (
                   <button
-                    key={allergen}
+                    key={allergen.label}
                     type="button"
-                    onClick={() => setFoodName(allergen)}
+                    onClick={() => setFoodName(allergen.label)}
                     className="btn-press px-2.5 py-1.5 rounded-full text-[12px] font-medium min-h-[36px]"
                     style={style}
                   >
-                    {tried ? (hasReaction ? '! ' : '✓ ') : ''}{allergen}
+                    {tried ? (hasReaction ? '! ' : '✓ ') : ''}{allergen.label}
                   </button>
                 );
               })}

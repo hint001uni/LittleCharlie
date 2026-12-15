@@ -312,11 +312,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...current,
       ...patch,
       alertRules: { ...current.alertRules, ...(patch.alertRules ?? {}) },
-      dismissedAlerts: patch.dismissedAlerts ?? current.dismissedAlerts
+      dismissedAlerts: patch.dismissedAlerts ?? current.dismissedAlerts,
+      completedMilestones: patch.completedMilestones ?? current.completedMilestones
     };
     await db.settings.put(nextSettings);
     setSettings(nextSettings);
-  }, []);
+    if (patch.completedMilestones || patch.dismissedAlerts || patch.alertRules) {
+      await bumpSync('settings', 'default', 'upsert', nextSettings);
+    }
+  }, [bumpSync]);
 
   const dismissAlert = useCallback(async (alertId: string) => {
     const current = mergeSettings(await db.settings.get('default'));

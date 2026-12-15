@@ -236,7 +236,7 @@ export function SleepwearGuide() {
           value={tempC}
           onChange={(e) => updateTemp(Number(e.target.value))}
           aria-label="Nursery room temperature in Celsius"
-          className="w-full"
+          className="w-full min-h-[44px]"
           style={{ accentColor: 'var(--sleep)' }}
         />
 

@@ -28,6 +28,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   const [startStr, setStartStr] = useState('');
   const [startEdited, setStartEdited] = useState(false);
   const [endStr, setEndStr] = useState('');
+  const [endEdited, setEndEdited] = useState(false);
   const [kind, setKind] = useState<'nap' | 'night'>('nap');
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
@@ -40,6 +41,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       setStartStr(toLocalDateTimeInput(activeSleep.startUtc));
       setStartEdited(false);
       setEndStr(toLocalDateTimeInput(activeSleep.endUtc ?? activeSleep.pausedAtUtc ?? new Date().toISOString()));
+      setEndEdited(false);
       setKind(activeSleep.kind);
       setNotes(activeSleep.notes ?? '');
       setShowNotes(Boolean(activeSleep.notes));
@@ -48,6 +50,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       setStartStr(toLocalDateTimeInput(nowIso));
       setStartEdited(false);
       setEndStr(toLocalDateTimeInput(nowIso));
+      setEndEdited(false);
       setKind(inferSleepKindByTime(nowIso));
       setNotes('');
       setShowNotes(false);
@@ -135,7 +138,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     if (activeSleep) {
       await saveSleep(activeSleep.id, {
         startUtc: parsedStart,
-        endUtc: isPaused ? (activeSleep.pausedAtUtc ?? parsedEnd) : nowIso,
+        endUtc: isPaused ? (endEdited ? parsedEnd : (activeSleep.pausedAtUtc ?? parsedEnd)) : nowIso,
         kind,
         notes: notes.trim() || undefined
       });
@@ -212,7 +215,10 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
                 id="sleep-end-input"
                 type="datetime-local"
                 value={endStr}
-                onChange={(e) => setEndStr(e.target.value)}
+                onChange={(e) => {
+                  setEndStr(e.target.value);
+                  setEndEdited(true);
+                }}
                 className="bg-transparent text-right font-medium tabular outline-none min-h-[40px]"
                 style={{ color: 'var(--sleep)' }}
               />
