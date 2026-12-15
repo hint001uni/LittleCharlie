@@ -54,9 +54,11 @@ function formatOrdinal(n: number): string {
 export function TrackTab() {
   const { activeChild, sleeps, feeds, nappies, foods, growths, addGrowth, deleteGrowth, deleteFood } = useApp();
 
+  const todayKey = getLocalDateKey();
   const [view, setView] = useState<ReportView>('day');
   const [filter, setFilter] = useState<CategoryFilter>('all');
-  const [selectedDate, setSelectedDate] = useState(getLocalDateKey());
+  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [weekEndDate, setWeekEndDate] = useState(todayKey);
   const [selectedItem, setSelectedItem] = useState<TimelineItem | null>(null);
   const [selectedSummaryDay, setSelectedSummaryDay] = useState<string | null>(null);
   const [listLimit, setListLimit] = useState(25);
@@ -73,11 +75,11 @@ export function TrackTab() {
   const [lCm, setLCm] = useState('');
   const [hCm, setHCm] = useState('');
 
-  // Build 7-day calendar strip ending on selectedDate's week window
+  // Build 7-day calendar strip anchored to weekEndDate so selecting a day never shifts the week
   const weekDays = useMemo(() => {
     const arr: { dateKey: string; weekday: string; dayNum: string }[] = [];
     for (let i = -6; i <= 0; i++) {
-      const k = addDays(selectedDate, i);
+      const k = addDays(weekEndDate, i);
       const d = new Date(`${k}T12:00:00`);
       arr.push({
         dateKey: k,
@@ -86,7 +88,7 @@ export function TrackTab() {
       });
     }
     return arr;
-  }, [selectedDate]);
+  }, [weekEndDate]);
 
   // Unified normalized timeline items (only computing within relevant window for 5-year speed)
   const allItems = useMemo<TimelineItem[]>(() => {
@@ -255,6 +257,7 @@ export function TrackTab() {
   if (!activeChild) return null;
 
   const age = getChildAgeInfo(activeChild);
+  const isViewingToday = selectedDate === todayKey && weekEndDate === todayKey;
   const selectedMonthLabel = new Date(`${selectedDate}T12:00:00`).toLocaleDateString([], { month: 'short', year: 'numeric' });
   const selectedFullLabel = new Date(`${selectedDate}T12:00:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
 
@@ -469,32 +472,83 @@ export function TrackTab() {
 
           {/* Horizontal Calendar Week Strip (Screenshot 6) */}
           <div className="surface-card rounded-2xl p-2.5 space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, -7))} aria-label="Previous week" className="btn-press w-11 h-11 rounded-full flex items-center justify-center surface-subtle">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setWeekEndDate((w) => addDays(w, -7));
+                  setSelectedDate((d) => addDays(d, -7));
+                  setSelectedItem(null);
+                  setSelectedSummaryDay(null);
+                }}
+                aria-label="Previous week"
+                className="btn-press w-11 h-11 rounded-full flex items-center justify-center surface-subtle shrink-0"
+              >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="font-semibold text-[14px]">{selectedMonthLabel}</span>
-              <button type="button" onClick={() => setSelectedDate((d) => addDays(d, 7))} aria-label="Next week" className="btn-press w-11 h-11 rounded-full flex items-center justify-center surface-subtle">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold text-[14px] truncate">{selectedMonthLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nowToday = getLocalDateKey();
+                    setWeekEndDate(nowToday);
+                    setSelectedDate(nowToday);
+                    setSelectedItem(null);
+                    setSelectedSummaryDay(null);
+                  }}
+                  title="Jump to today"
+                  className="btn-press px-3 py-1.5 rounded-full text-[13px] font-semibold min-h-[44px] shrink-0"
+                  style={
+                    isViewingToday
+                      ? { backgroundColor: 'var(--card-2)', color: 'var(--muted)' }
+                      : { backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }
+                  }
+                >
+                  Today
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setWeekEndDate((w) => addDays(w, 7));
+                  setSelectedDate((d) => addDays(d, 7));
+                  setSelectedItem(null);
+                  setSelectedSummaryDay(null);
+                }}
+                aria-label="Next week"
+                className="btn-press w-11 h-11 rounded-full flex items-center justify-center surface-subtle shrink-0"
+              >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center tabular">
               {weekDays.map((d) => {
                 const active = d.dateKey === selectedDate;
+                const isToday = d.dateKey === todayKey;
                 return (
                   <button
                     key={d.dateKey}
                     type="button"
+                    data-date-key={d.dateKey}
+                    aria-pressed={active}
+                    aria-current={isToday ? 'date' : undefined}
                     onClick={() => {
                       setSelectedDate(d.dateKey);
                       setSelectedItem(null);
                     }}
                     className="btn-press flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[52px]"
                   >
-                    <span className="text-[11px]" style={{ color: 'var(--muted)' }}>{d.weekday}</span>
+                    <span className="text-[13px]" style={{ color: 'var(--muted)' }}>{d.weekday}</span>
                     <span
                       className="w-8 h-8 mt-0.5 rounded-full flex items-center justify-center font-bold text-[13px]"
-                      style={active ? { backgroundColor: 'var(--text)', color: 'var(--bg)' } : undefined}
+                      style={
+                        active
+                          ? { backgroundColor: 'var(--text)', color: 'var(--bg)' }
+                          : isToday
+                            ? { border: '1.5px solid var(--sleep)', color: 'var(--sleep)' }
+                            : undefined
+                      }
                     >
                       {d.dayNum}
                     </span>
@@ -519,13 +573,13 @@ export function TrackTab() {
                   <button
                     type="button"
                     onClick={() => openEditor(selectedItem)}
-                    className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold flex items-center gap-1 min-h-[40px]"
+                    className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold flex items-center gap-1 min-h-[44px]"
                     style={{ color: 'var(--sleep)' }}
                   >
                     <Pencil className="w-3.5 h-3.5" /> Edit
                   </button>
                 )}
-                <button type="button" onClick={() => setSelectedItem(null)} className="px-2 py-2 min-h-[40px]" style={{ color: 'var(--muted)' }}>
+                <button type="button" onClick={() => setSelectedItem(null)} className="px-2 py-2 min-h-[44px]" style={{ color: 'var(--muted)' }}>
                   Close
                 </button>
               </div>
@@ -622,9 +676,13 @@ export function TrackTab() {
               <div className="space-y-2">
                 {weekDays.map((d) => {
                   const rowItems = allItems.filter((i) => i.dateKey === d.dateKey);
+                  const isSelectedDay = d.dateKey === selectedDate;
                   return (
                     <div key={d.dateKey} className="flex items-center gap-2">
-                      <span className="w-12 text-[12px] font-medium tabular shrink-0" style={{ color: 'var(--muted)' }}>
+                      <span
+                        className={`w-12 text-[12px] tabular shrink-0 ${isSelectedDay ? 'font-bold' : 'font-medium'}`}
+                        style={{ color: isSelectedDay ? 'var(--text)' : 'var(--muted)' }}
+                      >
                         {d.weekday} {d.dayNum}
                       </span>
                       <div className="flex-1 h-8 rounded-lg surface-subtle relative overflow-hidden">

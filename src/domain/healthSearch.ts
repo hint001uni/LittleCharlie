@@ -34,17 +34,32 @@ export function searchHealthArticles(query: string): HealthArticle[] {
     const tags = article.tags.join(' ').toLowerCase();
     const body = `${article.summary} ${article.bullets.join(' ')} ${article.whenToSeekHelp}`.toLowerCase();
 
-    let score = 0;
+    let titleScore = 0;
+    if (title.includes(cleaned)) titleScore += 20;
     for (const token of tokens) {
-      if (title.includes(token)) score += 6;
-      if (tags.includes(token)) score += 5;
-      if (body.includes(token)) score += 2;
+      if (title.includes(token)) titleScore += 10;
     }
-    return { article, score };
+
+    let contentScore = 0;
+    if (body.includes(cleaned)) contentScore += 8;
+    if (tags.includes(cleaned)) contentScore += 6;
+    for (const token of tokens) {
+      if (body.includes(token)) contentScore += 3;
+      if (tags.includes(token)) contentScore += 2;
+    }
+
+    return { article, hasTitleMatch: titleScore > 0, titleScore, contentScore };
   });
 
   return scored
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .filter((item) => item.titleScore > 0 || item.contentScore > 0)
+    .sort((a, b) => {
+      // 1. Always show title matches before content-only keyword matches
+      if (a.hasTitleMatch !== b.hasTitleMatch) return a.hasTitleMatch ? -1 : 1;
+      // 2. Within title matches, rank by title relevance first
+      if (b.titleScore !== a.titleScore) return b.titleScore - a.titleScore;
+      // 3. Then rank by keyword matches in article contents / tags
+      return b.contentScore - a.contentScore;
+    })
     .map((item) => item.article);
 }

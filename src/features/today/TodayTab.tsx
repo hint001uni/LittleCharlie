@@ -8,11 +8,10 @@ import {
   HeartPulse,
   Milk,
   Moon,
-  Pill,
   Utensils
 } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
-import { evaluateAbnormalityAlerts, getFoodRevisitRecommendations, getMedicationSpacing } from '@/domain/alerts';
+import { evaluateAbnormalityAlerts, getFoodRevisitRecommendations } from '@/domain/alerts';
 import { getAgeBaseline, predictSchedule } from '@/domain/predictions';
 import {
   diffMinutesUtc,
@@ -46,12 +45,9 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
     feeds,
     nappies,
     temperatures,
-    routines,
-    routineLogs,
     foods,
     pumpings,
     dismissAlert,
-    logRoutineDose,
     addPumpingLog,
     updateSettings,
     showToast
@@ -125,14 +121,6 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
   );
 
   const revisitFoods = useMemo(() => getFoodRevisitRecommendations(foods, getLocalDateKey()), [foods]);
-
-  const medRoutines = useMemo(
-    () =>
-      routines
-        .filter((r) => r.active && r.minIntervalHours && r.minIntervalHours > 0)
-        .map((r) => getMedicationSpacing(r, routineLogs)),
-    [routines, routineLogs]
-  );
 
   if (!activeChild || !age || !prediction || !baseline) return null;
 
@@ -320,7 +308,27 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
           </button>
         </div>
 
-        {/* 3. Solids (Full width) */}
+        {/* 3. Nappy (Full width) */}
+        <button
+          type="button"
+          onClick={() => setNappyOpen(true)}
+          className="btn-press w-full rounded-2xl px-5 py-4 flex items-center justify-between gap-3 text-left min-h-[76px]"
+          style={{ backgroundColor: 'var(--tile-nappy-bg)', color: 'var(--tile-nappy-fg)' }}
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <Droplets className="w-7 h-7 shrink-0 opacity-85" strokeWidth={2} aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-[18px] font-bold leading-tight">Nappy</div>
+              <div className="text-[13px] font-medium mt-0.5 tabular truncate" style={{ color: 'var(--tile-nappy-sub)' }}>
+                {lastNappy
+                  ? `${formatDurationMinutes(diffMinutesUtc(lastNappy.timestampUtc))} ago · ${lastNappy.hasPoop ? (lastNappy.wet !== 'none' ? 'Mixed' : 'Poo') : lastNappy.wet !== 'none' ? 'Pee' : 'Dry'}`
+                  : 'Tap to log'}
+              </div>
+            </div>
+          </div>
+        </button>
+
+        {/* 4. Solids (Full width) */}
         <button
           type="button"
           onClick={() => setSolidsOpen(true)}
@@ -337,26 +345,6 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
                   : lastFood
                     ? `Last: ${lastFood.foodName} (${lastFood.rating}/5)`
                     : 'Log food & reactions'}
-              </div>
-            </div>
-          </div>
-        </button>
-
-        {/* 4. Nappy (Full width) */}
-        <button
-          type="button"
-          onClick={() => setNappyOpen(true)}
-          className="btn-press w-full rounded-2xl px-5 py-4 flex items-center justify-between gap-3 text-left min-h-[76px]"
-          style={{ backgroundColor: 'var(--tile-nappy-bg)', color: 'var(--tile-nappy-fg)' }}
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <Droplets className="w-7 h-7 shrink-0 opacity-85" strokeWidth={2} aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="text-[18px] font-bold leading-tight">Nappy</div>
-              <div className="text-[13px] font-medium mt-0.5 tabular truncate" style={{ color: 'var(--tile-nappy-sub)' }}>
-                {lastNappy
-                  ? `${formatDurationMinutes(diffMinutesUtc(lastNappy.timestampUtc))} ago · ${lastNappy.hasPoop ? (lastNappy.wet !== 'none' ? 'Mixed' : 'Poo') : lastNappy.wet !== 'none' ? 'Pee' : 'Dry'}`
-                  : 'Tap to log'}
               </div>
             </div>
           </div>
@@ -427,47 +415,13 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
               <div className="min-w-0">
                 <div className="text-[17px] font-bold leading-tight">Sickness &amp; Temp</div>
                 <div className="text-[13px] font-medium mt-0.5 truncate" style={{ color: 'var(--tile-sick-sub)' }}>
-                  Log fever, photos &amp; Doctor summary
+                  Log fever, symptoms &amp; photos
                 </div>
               </div>
             </div>
           </button>
         )}
       </div>
-
-      {/* Conditional Active Medication Safe-Spacing Cards (only shown when active) */}
-      {medRoutines.map((med) => (
-        <div key={med.routine.id} className="surface-card rounded-2xl p-3.5 space-y-2 text-[13px]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold flex items-center gap-1.5">
-              <Pill className="w-4 h-4" style={{ color: med.isEligibleNow ? 'var(--nappy)' : 'var(--warn)' }} aria-hidden="true" />
-              {med.routine.name} {med.routine.dose ? `(${med.routine.dose})` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => void logRoutineDose(med.routine)}
-              className="btn-press px-3 py-1.5 rounded-full font-semibold min-h-[44px]"
-              style={{
-                backgroundColor: med.isEligibleNow ? 'var(--nappy-bg)' : 'var(--warn-bg)',
-                color: med.isEligibleNow ? 'var(--nappy)' : 'var(--warn)'
-              }}
-            >
-              {med.isEligibleNow ? 'Log Dose' : `Wait ${formatDurationMinutes(med.minsUntilEligible)}`}
-            </button>
-          </div>
-          <div className="tabular" style={{ color: 'var(--muted)' }}>
-            {med.lastGivenUtc
-              ? `Last given ${formatDurationMinutes(med.minsSinceLast ?? 0)} ago (${formatLocalTime(med.lastGivenUtc)}) · Next ${formatLocalTime(med.nextEligibleUtc ?? med.lastGivenUtc)}`
-              : 'Not given yet today'}
-          </div>
-          <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--card-2)' }}>
-            <div
-              className="h-full rounded-full"
-              style={{ width: `${med.progressPct}%`, backgroundColor: med.isEligibleNow ? 'var(--nappy)' : 'var(--warn)' }}
-            />
-          </div>
-        </div>
-      ))}
 
       {/* Reusable Full-Screen Logging Modals */}
       <SleepModal open={sleepOpen} onClose={() => setSleepOpen(false)} />

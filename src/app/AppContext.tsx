@@ -76,6 +76,7 @@ interface AppContextValue {
   dismissAlert: (alertId: string) => Promise<void>;
   setActiveChildId: (id: string) => Promise<void>;
   addChild: (child: Omit<ChildProfile, 'id' | 'householdId' | 'updatedAt'>) => Promise<void>;
+  updateChild: (id: string, patch: Partial<Omit<ChildProfile, 'id' | 'householdId' | 'updatedAt'>>) => Promise<void>;
   deleteChild: (id: string) => Promise<void>;
   setTheme: (theme: ThemeMode) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
@@ -343,12 +344,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Added ${record.name}`);
   }, [settings.householdId, bumpSync, updateSettings, reloadAll, showToast]);
 
+  const updateChild = useCallback(async (id: string, patch: Partial<Omit<ChildProfile, 'id' | 'householdId' | 'updatedAt'>>) => {
+    const existing = childrenList.find((c) => c.id === id) ?? (await db.children.get(id));
+    if (!existing) return;
+    const updated: ChildProfile = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+    await db.children.put(updated);
+    await bumpSync('children', id, 'upsert', updated);
+    await reloadAll();
+    showToast(`Updated ${updated.name}`);
+  }, [childrenList, bumpSync, reloadAll, showToast]);
+
   const deleteChild = useCallback(async (id: string) => {
     const remaining = childrenList.filter((c) => c.id !== id);
-    if (remaining.length === 0) {
-      showToast('Keep at least one child profile');
-      return;
-    }
     const target = childrenList.find((c) => c.id === id);
     await db.transaction('rw', db.tables, async () => {
       await db.children.delete(id);
@@ -367,7 +374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     await bumpSync('children', id, 'delete');
     if (settings.activeChildId === id) {
-      await updateSettings({ activeChildId: remaining[0].id });
+      await updateSettings({ activeChildId: remaining[0]?.id ?? '' });
     }
     await reloadAll();
     showToast(`Deleted ${target?.name ?? 'child profile'}`);
@@ -1051,9 +1058,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [activeChild, bumpSync, showToast]);
 
   const resetDemoData = useCallback(async () => {
-    await seedDemoData(true);
+    await db.transaction('rw', db.tables, async () => {
+      for (const table of db.tables) {
+        await table.clear();
+      }
+    });
     await reloadAll();
-    showToast('Demo seed data restored');
+    showToast('All data cleared');
   }, [reloadAll, showToast]);
 
   const unlockFamilySync = useCallback(async (passphrase: string, email?: string) => {
@@ -1117,6 +1128,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dismissAlert,
         setActiveChildId,
         addChild,
+        updateChild,
         deleteChild,
         setTheme,
         updateSettings,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Bell, Download, Moon, RotateCcw, Sun, Users } from 'lucide-react';
+import { ArrowLeft, Bell, Download, Moon, Pencil, Plus, RotateCcw, Sun, Users } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
-import { getLocalDateKey } from '@/domain/time';
+import { useBackClose } from '@/app/backNav';
 import {
   DEFAULT_PUSH_PREFS,
   getPushStatus,
@@ -10,24 +10,22 @@ import {
   syncPushPreferences,
   unsubscribeFromWebPush
 } from '@/sync/push';
-import type { AuState, PushPreferences, Sex, ThemeMode } from '@/types/models';
+import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/types/models';
 
 export function MoreTab() {
   const {
     activeChild,
     childrenList,
     settings,
-    routines,
     storageQuota,
     cloudAuth,
     refreshStorageQuota,
     setActiveChildId,
     addChild,
+    updateChild,
     deleteChild,
     setTheme,
     updateSettings,
-    addCustomRoutine,
-    deactivateRoutine,
     unlockFamilySync,
     lockFamilySync,
     exportBackup,
@@ -62,15 +60,38 @@ export function MoreTab() {
     }
   }
 
+  const [childPageMode, setChildPageMode] = useState<'add' | 'edit' | null>(null);
+  const [editingChildId, setEditingChildId] = useState<string | null>(null);
   const [childName, setChildName] = useState('');
   const [childDob, setChildDob] = useState('');
   const [childDue, setChildDue] = useState('');
   const [childSex, setChildSex] = useState<Sex>('female');
   const [childState, setChildState] = useState<AuState>('SA');
 
-  const [rtName, setRtName] = useState('');
-  const [rtDose, setRtDose] = useState('');
-  const [rtInterval, setRtInterval] = useState('4');
+  useBackClose(childPageMode !== null, () => {
+    setChildPageMode(null);
+    setEditingChildId(null);
+  });
+
+  function openAddChildPage() {
+    setEditingChildId(null);
+    setChildName('');
+    setChildDob('');
+    setChildDue('');
+    setChildSex('female');
+    setChildState('SA');
+    setChildPageMode('add');
+  }
+
+  function openEditChildPage(c: ChildProfile) {
+    setEditingChildId(c.id);
+    setChildName(c.name);
+    setChildDob(c.dob);
+    setChildDue(c.dueDate ?? '');
+    setChildSex(c.sex);
+    setChildState(c.auState);
+    setChildPageMode('edit');
+  }
 
   async function handleDownloadBackup() {
     const json = await exportBackup();
@@ -120,7 +141,7 @@ export function MoreTab() {
               <button
                 type="button"
                 onClick={() => setActiveChildId(c.id)}
-                className="btn-press flex-1 text-left px-3.5 py-2 rounded-xl font-medium min-h-[44px]"
+                className="btn-press flex-1 text-left px-3.5 py-2 rounded-xl font-medium min-h-[44px] truncate"
                 style={
                   activeChild?.id === c.id
                     ? { backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)', border: '1px solid var(--sleep)' }
@@ -129,115 +150,159 @@ export function MoreTab() {
               >
                 {c.name} ({c.auState})
               </button>
-              {childrenList.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm(`Delete ${c.name} and all their logged data?`)) {
-                      void deleteChild(c.id);
-                    }
-                  }}
-                  className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[44px]"
-                  style={{ color: 'var(--alert)' }}
-                >
-                  Del
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => openEditChildPage(c)}
+                aria-label={`Edit ${c.name}`}
+                className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[44px] flex items-center gap-1 shrink-0"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Delete ${c.name} and all their logged data?`)) {
+                    void deleteChild(c.id);
+                  }
+                }}
+                className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[44px] shrink-0"
+                style={{ color: 'var(--alert)' }}
+              >
+                Del
+              </button>
             </div>
           ))}
         </div>
 
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!childName.trim() || !childDob) return;
-            await addChild({
-              name: childName.trim(),
-              dob: childDob,
-              dueDate: childDue || undefined,
-              sex: childSex,
-              auState: childState
-            });
-            setChildName('');
-            setChildDob('');
-            setChildDue('');
-          }}
-          className="space-y-2 pt-2 border-t"
-          style={{ borderColor: 'var(--border)' }}
+        <button
+          type="button"
+          onClick={openAddChildPage}
+          className="btn-press w-full py-2.5 rounded-xl font-semibold min-h-[44px] flex items-center justify-center gap-1.5"
+          style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
         >
-          <div className="font-medium" style={{ color: 'var(--muted)' }}>Add Another Child</div>
-          <input value={childName} onChange={(e) => setChildName(e.target.value)} placeholder="Child name" className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>DOB</span>
-              <input type="date" value={childDob} onChange={(e) => setChildDob(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
-            </label>
-            <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>Due Date (optional)</span>
-              <input type="date" value={childDue} onChange={(e) => setChildDue(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
-            </label>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <select value={childSex} onChange={(e) => setChildSex(e.target.value as Sex)} className="px-3 py-2 rounded-xl surface-subtle min-h-[44px]">
-              <option value="female">Female (WHO/CDC)</option>
-              <option value="male">Male (WHO/CDC)</option>
-            </select>
-            <select value={childState} onChange={(e) => setChildState(e.target.value as AuState)} className="px-3 py-2 rounded-xl surface-subtle min-h-[44px]">
-              {(['SA', 'NSW', 'VIC', 'QLD', 'WA', 'TAS', 'ACT', 'NT'] as AuState[]).map((st) => (
-                <option key={st} value={st}>{st}</option>
-              ))}
-            </select>
-          </div>
-          <button type="submit" className="btn-press w-full py-2.5 rounded-xl font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--sleep)', color: '#fff' }}>
-            Add Child Profile
-          </button>
-        </form>
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          Add Child Profile
+        </button>
       </section>
 
-      {/* Custom Routine / Medication */}
-      <section className="surface-card rounded-2xl p-3.5 space-y-2.5">
-        <h2 className="text-[14px] font-semibold">Custom Routines &amp; Medications</h2>
-        {routines.filter((r) => r.active).length > 0 && (
-          <div className="space-y-1.5">
-            {routines.filter((r) => r.active).map((r) => (
-              <div key={r.id} className="surface-subtle rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-medium truncate">{r.name} {r.dose ? `(${r.dose})` : ''}</div>
-                  <div style={{ color: 'var(--muted)' }}>{r.minIntervalHours ? `Every ${r.minIntervalHours}h+` : 'Flexible'}</div>
-                </div>
-                <button type="button" onClick={() => deactivateRoutine(r.id)} className="btn-press px-3 py-1.5 rounded-lg surface-card font-medium min-h-[40px]" style={{ color: 'var(--alert)' }}>
-                  End
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!rtName.trim()) return;
-            await addCustomRoutine({
-              name: rtName.trim(),
-              category: 'medication',
-              dose: rtDose.trim() || undefined,
-              minIntervalHours: Number(rtInterval) || undefined,
-              startDate: getLocalDateKey()
-            });
-            setRtName('');
-            setRtDose('');
-          }}
-          className="space-y-2"
+      {/* Full-Screen Add / Edit Child Profile Page */}
+      {childPageMode && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col max-w-[480px] mx-auto"
+          style={{ backgroundColor: 'var(--bg)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={childPageMode === 'edit' ? 'Edit Child Profile' : 'Add Child Profile'}
         >
-          <input value={rtName} onChange={(e) => setRtName(e.target.value)} placeholder="Name (e.g. Nurofen, Antibiotics)" className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
-          <div className="grid grid-cols-2 gap-2">
-            <input value={rtDose} onChange={(e) => setRtDose(e.target.value)} placeholder="Dose (e.g. 2.4 mL)" className="px-3 py-2 rounded-xl surface-subtle min-h-[44px]" />
-            <input type="number" step="0.5" value={rtInterval} onChange={(e) => setRtInterval(e.target.value)} placeholder="Min hours" className="px-3 py-2 rounded-xl surface-subtle tabular min-h-[44px]" />
-          </div>
-          <button type="submit" className="btn-press w-full py-2.5 rounded-xl font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--nappy)', color: '#111318' }}>
-            Add Routine
-          </button>
-        </form>
-      </section>
+          <header
+            className="shrink-0 px-4 pb-2.5 flex items-center justify-between gap-2 border-b"
+            style={{ borderColor: 'var(--border)', paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setChildPageMode(null);
+                setEditingChildId(null);
+              }}
+              aria-label="Back to settings"
+              className="btn-press flex items-center gap-1.5 px-2 py-1.5 rounded-xl min-h-[44px] font-semibold"
+            >
+              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+              <span>Back</span>
+            </button>
+            <h2 className="text-[16px] font-semibold">
+              {childPageMode === 'edit' ? 'Edit Child Profile' : 'Add Child Profile'}
+            </h2>
+            <div className="w-14" aria-hidden="true" />
+          </header>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!childName.trim() || !childDob) return;
+              if (childPageMode === 'edit' && editingChildId) {
+                await updateChild(editingChildId, {
+                  name: childName.trim(),
+                  dob: childDob,
+                  dueDate: childDue || undefined,
+                  sex: childSex,
+                  auState: childState
+                });
+              } else {
+                await addChild({
+                  name: childName.trim(),
+                  dob: childDob,
+                  dueDate: childDue || undefined,
+                  sex: childSex,
+                  auState: childState
+                });
+              }
+              setChildPageMode(null);
+              setEditingChildId(null);
+            }}
+            className="flex-1 overflow-y-auto px-4 py-4 pb-10 space-y-3"
+          >
+            <div className="surface-card rounded-2xl p-4 space-y-3">
+              <label className="block space-y-1">
+                <span style={{ color: 'var(--muted)' }}>Child Name</span>
+                <input
+                  required
+                  value={childName}
+                  onChange={(e) => setChildName(e.target.value)}
+                  placeholder="Child name"
+                  className="w-full px-3 py-2.5 rounded-xl surface-subtle min-h-[44px]"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span style={{ color: 'var(--muted)' }}>Date of Birth</span>
+                  <input
+                    required
+                    type="date"
+                    value={childDob}
+                    onChange={(e) => setChildDob(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span style={{ color: 'var(--muted)' }}>Due Date (optional)</span>
+                  <input
+                    type="date"
+                    value={childDue}
+                    onChange={(e) => setChildDue(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span style={{ color: 'var(--muted)' }}>Sex (WHO/CDC)</span>
+                  <select value={childSex} onChange={(e) => setChildSex(e.target.value as Sex)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]">
+                    <option value="female">Female (WHO/CDC)</option>
+                    <option value="male">Male (WHO/CDC)</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span style={{ color: 'var(--muted)' }}>Australian State</span>
+                  <select value={childState} onChange={(e) => setChildState(e.target.value as AuState)} className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]">
+                    {(['SA', 'NSW', 'VIC', 'QLD', 'WA', 'TAS', 'ACT', 'NT'] as AuState[]).map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <button
+                type="submit"
+                className="btn-press w-full py-3 rounded-full font-bold text-[15px] min-h-[48px]"
+                style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
+              >
+                {childPageMode === 'edit' ? 'Save Changes' : 'Add Child Profile'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* 1-Field Family Passphrase Cloud Sync & Preferences */}
       <section className="surface-card rounded-2xl p-3.5 space-y-3">

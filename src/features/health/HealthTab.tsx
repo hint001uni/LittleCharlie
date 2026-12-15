@@ -1,21 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   Camera,
   CheckCircle2,
   Circle,
   ExternalLink,
-  FileText,
   HeartPulse,
-  Pause,
-  Play,
-  Plus,
-  RotateCcw,
   Search,
-  Share2,
   ShieldCheck,
   Sparkles,
-  Stethoscope
+  X
 } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
@@ -24,7 +19,7 @@ import { SleepwearGuide } from '@/features/health/SleepwearGuide';
 import { searchHealthArticles } from '@/domain/healthSearch';
 import { compressImageToBlob } from '@/domain/photoCompression';
 import { getAgeBaseline } from '@/domain/predictions';
-import { formatClockSeconds, formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
+import { formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { getScheduleForState } from '@/domain/vaccines';
 import type { SicknessPhoto } from '@/types/models';
 
@@ -37,75 +32,16 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     vaccines,
     sicknesses,
     temperatures,
-    nappies,
-    growths,
-    routines,
-    routineLogs,
     loadEpisodePhotos,
     addTemperature,
     addSicknessEpisode,
     resolveSicknessEpisode,
     deleteSicknessEpisode,
     addSicknessPhoto,
-    addCustomRoutine,
     toggleVaccine,
     updateSettings,
     showToast
   } = useApp();
-
-  const [tummyStartMs, setTummyStartMs] = useState<number | null>(() => {
-    try {
-      const v = Number(localStorage.getItem('lc-tummy-start-ms'));
-      return Number.isFinite(v) && v > 0 ? v : null;
-    } catch {
-      return null;
-    }
-  });
-  const [tummyAccSec, setTummyAccSec] = useState<number>(() => {
-    try {
-      const v = Number(localStorage.getItem('lc-tummy-acc-sec'));
-      return Number.isFinite(v) && v > 0 ? v : 0;
-    } catch {
-      return 0;
-    }
-  });
-  const [tummyTick, setTummyTick] = useState(0);
-  const tummyRunning = tummyStartMs !== null;
-  const tummySec = tummyAccSec + (tummyStartMs ? Math.max(0, Math.floor((Date.now() - tummyStartMs) / 1000)) : 0);
-  void tummyTick;
-
-  useEffect(() => {
-    if (!tummyRunning) return;
-    const id = setInterval(() => setTummyTick((t) => t + 1), 1000);
-    return () => clearInterval(id);
-  }, [tummyRunning]);
-
-  function toggleTummy() {
-    if (tummyStartMs) {
-      const total = tummyAccSec + Math.max(0, Math.floor((Date.now() - tummyStartMs) / 1000));
-      setTummyAccSec(total);
-      setTummyStartMs(null);
-      try {
-        localStorage.setItem('lc-tummy-acc-sec', String(total));
-        localStorage.removeItem('lc-tummy-start-ms');
-      } catch { /* ignore */ }
-    } else {
-      const now = Date.now();
-      setTummyStartMs(now);
-      try {
-        localStorage.setItem('lc-tummy-start-ms', String(now));
-      } catch { /* ignore */ }
-    }
-  }
-
-  function resetTummy() {
-    setTummyStartMs(null);
-    setTummyAccSec(0);
-    try {
-      localStorage.removeItem('lc-tummy-start-ms');
-      localStorage.removeItem('lc-tummy-acc-sec');
-    } catch { /* ignore */ }
-  }
 
   const [sub, setSub] = useState<HealthSubTab>(initialSub);
   const [query, setQuery] = useState('');
@@ -117,20 +53,21 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     [sicknesses]
   );
   const [selectedEpId, setSelectedEpId] = useState<string>('');
-  const selectedEpisode = sortedEpisodes.find((e) => e.id === selectedEpId) ?? sortedEpisodes[0] ?? null;
+  const selectedEpisode = selectedEpId ? sortedEpisodes.find((e) => e.id === selectedEpId) ?? null : null;
 
   const [epTitle, setEpTitle] = useState('');
   const [epNotes, setEpNotes] = useState('');
+  const [epTemp, setEpTemp] = useState('');
+  const [epPhotoCaption, setEpPhotoCaption] = useState('');
+  const [epPhotoFile, setEpPhotoFile] = useState<File | null>(null);
+  const [epSaving, setEpSaving] = useState(false);
   const [tempInput, setTempInput] = useState('37.8');
   const [photoCaption, setPhotoCaption] = useState('');
   const [episodePhotos, setEpisodePhotos] = useState<(SicknessPhoto & { previewUrl: string })[]>([]);
   const [lightboxPhoto, setLightboxPhoto] = useState<(SicknessPhoto & { previewUrl: string }) | null>(null);
-  const [doctorOpen, setDoctorOpen] = useState(false);
-  useBackClose(doctorOpen, () => setDoctorOpen(false));
-  const [medFormOpen, setMedFormOpen] = useState(false);
-  const [medName, setMedName] = useState('Baby Panadol');
-  const [medDose, setMedDose] = useState('2.4 mL');
-  const [medHrs, setMedHrs] = useState('4');
+  useBackClose(Boolean(selectedEpisode), () => {
+    setSelectedEpId('');
+  });
 
   useEffect(() => {
     setSub(initialSub);
@@ -161,14 +98,6 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     };
   }, [selectedEpisode?.id, loadEpisodePhotos, sicknesses]);
 
-  const episodeTemps = useMemo(
-    () =>
-      [...temperatures]
-        .filter((t) => !selectedEpisode || !t.episodeId || t.episodeId === selectedEpisode.id)
-        .sort((a, b) => Date.parse(b.timestampUtc) - Date.parse(a.timestampUtc)),
-    [temperatures, selectedEpisode?.id]
-  );
-
   if (!activeChild) return null;
 
   const age = getChildAgeInfo(activeChild);
@@ -176,11 +105,6 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
   const schedule = getScheduleForState(activeChild.auState);
   const results = searchHealthArticles(query);
   const visibleArticles = query.trim() ? results : results.slice(0, 4);
-
-  const todayPrefix = getLocalDateKey();
-  const todayWetCount = nappies.filter((n) => getLocalDateKey(n.timestampUtc) === todayPrefix && n.wet !== 'none').length;
-  const latestGrowth = [...growths].sort((a, b) => a.date.localeCompare(b.date)).slice(-1)[0];
-  const recentRoutineLogs = [...routineLogs].sort((a, b) => Date.parse(b.timestampUtc) - Date.parse(a.timestampUtc));
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -311,197 +235,108 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
       {/* SICKNESS HISTORY + FULL-SCREEN ZOOMABLE GALLERY + DOCTOR MODE */}
       {sub === 'sickness' && (
         <section className="space-y-3.5">
-          {/* Add New Episode */}
+          {/* Add New Episode (with optional initial temp, photo caption & photo) */}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!epTitle.trim()) return;
-              const created = await addSicknessEpisode(epTitle.trim(), epNotes.trim() || undefined);
-              if (created) setSelectedEpId(created.id);
-              setEpTitle('');
-              setEpNotes('');
+              if (!epTitle.trim() || epSaving) return;
+              setEpSaving(true);
+              try {
+                const created = await addSicknessEpisode(epTitle.trim(), epNotes.trim() || undefined);
+                if (created) {
+                  const parsedTemp = Number(epTemp);
+                  if (epTemp.trim() && Number.isFinite(parsedTemp) && parsedTemp > 30 && parsedTemp < 45) {
+                    await addTemperature(parsedTemp, created.id);
+                  }
+                  if (epPhotoFile) {
+                    const blob = await compressImageToBlob(epPhotoFile);
+                    await addSicknessPhoto(created.id, epPhotoCaption.trim() || 'Symptom photo', blob);
+                  }
+                }
+                setEpTitle('');
+                setEpNotes('');
+                setEpTemp('');
+                setEpPhotoCaption('');
+                setEpPhotoFile(null);
+              } catch {
+                showToast('Could not save sickness entry');
+              } finally {
+                setEpSaving(false);
+              }
             }}
-            className="surface-card rounded-2xl p-3.5 space-y-2"
+            className="surface-card rounded-2xl p-3.5 space-y-2.5"
           >
             <div className="font-semibold text-[14px] flex items-center gap-1.5">
               <HeartPulse className="w-4 h-4" style={{ color: 'var(--alert)' }} aria-hidden="true" />
               Log Sickness / Issue
             </div>
-            <div className="flex gap-2">
-              <input
-                value={epTitle}
-                onChange={(e) => setEpTitle(e.target.value)}
-                placeholder="Episode title (e.g. Viral fever, Ear infection)"
-                className="flex-1 px-3 py-2 rounded-xl surface-subtle min-h-[44px] outline-none"
-              />
-              <button
-                type="submit"
-                aria-label="Add episode"
-                className="btn-press px-3.5 py-2 rounded-xl font-semibold min-h-[44px]"
-                style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
-              >
-                <Plus className="w-5 h-5" />
-              </button>
-            </div>
+            <input
+              value={epTitle}
+              onChange={(e) => setEpTitle(e.target.value)}
+              placeholder="Episode title (e.g. Viral fever, Ear infection)"
+              className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px] outline-none"
+            />
             <input
               value={epNotes}
               onChange={(e) => setEpNotes(e.target.value)}
               placeholder="Optional symptoms / notes"
-              className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[40px] outline-none"
+              className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px] outline-none"
             />
-          </form>
-
-          {/* Selected Episode Detail + Zoomable Photo Gallery (pinned ABOVE history so never buried) */}
-          {selectedEpisode && (
-            <div className="surface-card rounded-2xl p-3.5 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-semibold text-[15px]">{selectedEpisode.title}</div>
-                  <div style={{ color: 'var(--muted)' }}>
-                    Started {getLocalDateKey(selectedEpisode.startedAtUtc)} {selectedEpisode.notes ? `· ${selectedEpisode.notes}` : ''}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDoctorOpen(true)}
-                  className="btn-press px-3 py-2 rounded-xl font-semibold flex items-center gap-1.5 shrink-0 min-h-[44px]"
-                  style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
-                >
-                  <Stethoscope className="w-4 h-4" aria-hidden="true" /> Doctor View
-                </button>
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  step="0.1"
-                  value={tempInput}
-                  onChange={(e) => setTempInput(e.target.value)}
-                  aria-label="Temperature in Celsius"
-                  className="w-24 px-3 py-2 rounded-xl surface-subtle tabular min-h-[44px]"
-                />
-                <button
-                  type="button"
-                  onClick={() => void addTemperature(Number(tempInput) || 37.5, selectedEpisode.id)}
-                  className="btn-press flex-1 py-2 rounded-xl font-semibold min-h-[44px]"
-                  style={{ backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' }}
-                >
-                  Log Temp (°C)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMedFormOpen((o) => !o)}
-                  className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold min-h-[44px]"
-                  style={{ color: 'var(--warn)' }}
-                >
-                  + Med
-                </button>
-              </div>
-              {medFormOpen && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!medName.trim()) return;
-                    await addCustomRoutine({
-                      name: medName.trim(),
-                      category: 'medication',
-                      dose: medDose.trim() || undefined,
-                      minIntervalHours: Number(medHrs) || 4,
-                      startDate: getLocalDateKey()
-                    });
-                    setMedFormOpen(false);
-                  }}
-                  className="surface-subtle rounded-xl p-2.5 space-y-2"
-                >
-                  <input
-                    value={medName}
-                    onChange={(e) => setMedName(e.target.value)}
-                    placeholder="Medication (e.g. Baby Panadol)"
-                    className="w-full px-3 py-2 rounded-lg surface-card min-h-[44px]"
-                  />
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      value={medDose}
-                      onChange={(e) => setMedDose(e.target.value)}
-                      placeholder="Dose"
-                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
-                    />
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="1"
-                      value={medHrs}
-                      onChange={(e) => setMedHrs(e.target.value)}
-                      placeholder="Hours"
-                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card tabular min-h-[44px]"
-                    />
-                    <button
-                      type="submit"
-                      className="btn-press rounded-lg font-semibold min-h-[44px]"
-                      style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
-                    >
-                      Save
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                <input
-                  value={photoCaption}
-                  onChange={(e) => setPhotoCaption(e.target.value)}
-                  placeholder="Photo caption (e.g. Torso rash Day 2)"
-                  className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]"
-                />
-                <label className="btn-press w-full py-2.5 rounded-xl surface-subtle font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px]">
-                  <Camera className="w-4 h-4" aria-hidden="true" />
-                  <span>Add Photo (tap thumbnails to zoom)</span>
-                  <input type="file" accept="image/*" onChange={(e) => void handlePhotoUpload(e)} className="hidden" />
-                </label>
-              </div>
-
-              {episodePhotos.length > 0 && (
-                <div className="grid grid-cols-2 gap-2">
-                  {episodePhotos.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setLightboxPhoto(p)}
-                      className="btn-press surface-subtle rounded-xl p-2 space-y-1 text-left"
-                    >
-                      <img src={p.previewUrl} alt={p.caption} className="w-full h-28 object-cover rounded-lg" />
-                      <div className="font-medium truncate">{p.caption}</div>
-                      <div className="text-[12px] tabular" style={{ color: 'var(--muted)' }}>
-                        {getLocalDateKey(p.timestampUtc)} {formatLocalTime(p.timestampUtc)}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                <button
-                  type="button"
-                  onClick={() => void resolveSicknessEpisode(selectedEpisode.id, !selectedEpisode.resolvedAtUtc)}
-                  className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[40px]"
-                >
-                  {selectedEpisode.resolvedAtUtc ? 'Reopen Episode' : 'Mark Resolved'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm(`Delete "${selectedEpisode.title}"?`)) {
-                      void deleteSicknessEpisode(selectedEpisode.id);
-                    }
-                  }}
-                  className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[40px]"
-                  style={{ color: 'var(--alert)' }}
-                >
-                  Delete
-                </button>
-              </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                step="0.1"
+                min="30"
+                max="44"
+                value={epTemp}
+                onChange={(e) => setEpTemp(e.target.value)}
+                placeholder="Temp °C (optional)"
+                aria-label="Initial temperature in Celsius"
+                className="min-w-0 px-3 py-2 rounded-xl surface-subtle tabular min-h-[44px] outline-none"
+              />
+              <input
+                value={epPhotoCaption}
+                onChange={(e) => setEpPhotoCaption(e.target.value)}
+                placeholder="Photo caption"
+                aria-label="Initial photo caption"
+                className="min-w-0 px-3 py-2 rounded-xl surface-subtle min-h-[44px] outline-none"
+              />
             </div>
-          )}
+            <div className="flex items-center gap-2">
+              <label className="btn-press flex-1 py-2.5 px-3 rounded-xl surface-subtle font-medium flex items-center justify-center gap-2 cursor-pointer min-h-[44px] min-w-0">
+                <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{epPhotoFile ? epPhotoFile.name : 'Attach Photo (optional)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    setEpPhotoFile(f);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+              {epPhotoFile && (
+                <button
+                  type="button"
+                  onClick={() => setEpPhotoFile(null)}
+                  aria-label="Remove attached photo"
+                  className="btn-press w-11 h-11 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={!epTitle.trim() || epSaving}
+              className="btn-press w-full py-2.5 rounded-full font-bold min-h-[46px] disabled:opacity-50"
+              style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
+            >
+              {epSaving ? 'Saving...' : 'Log Sickness'}
+            </button>
+          </form>
 
           {/* Full Sickness History List */}
           {sortedEpisodes.length > 0 ? (
@@ -557,7 +392,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
               <ShieldCheck className="w-4 h-4" style={{ color: 'var(--sleep)' }} aria-hidden="true" />
               {activeChild.auState} Vaccination Schedule (NIP)
             </h2>
-            <span style={{ color: 'var(--muted)' }}>Actual DOB</span>
+            <span className="tabular shrink-0" style={{ color: 'var(--muted)' }}>DOB: {activeChild.dob}</span>
           </div>
           <div className="space-y-2">
             {schedule.map((item) => {
@@ -594,37 +429,6 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
       {/* AGE INSIGHTS */}
       {sub === 'insights' && (
         <section className="space-y-3">
-          {/* Tummy Time Quick Timer */}
-          <div className="surface-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[14px] font-semibold">Tummy Time Timer</div>
-              <div className="text-[20px] font-bold tabular mt-0.5" style={{ color: 'var(--sleep)' }}>
-                {formatClockSeconds(tummySec)}
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {tummySec > 0 && (
-                <button
-                  type="button"
-                  onClick={resetTummy}
-                  aria-label="Reset tummy time"
-                  className="btn-press w-11 h-11 rounded-xl surface-subtle flex items-center justify-center"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={toggleTummy}
-                className="btn-press px-4 py-2 rounded-xl font-semibold min-h-[44px] flex items-center gap-1.5"
-                style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
-              >
-                {tummyRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                {tummyRunning ? 'Pause' : 'Start'}
-              </button>
-            </div>
-          </div>
-
           <div className="surface-card rounded-2xl p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14px] font-semibold flex items-center gap-1.5">
@@ -677,6 +481,118 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
         </section>
       )}
 
+      {/* SICKNESS EPISODE FULL-SCREEN DETAIL PAGE */}
+      {selectedEpisode && (
+        <div
+          className="fixed inset-0 z-40 flex flex-col max-w-[480px] mx-auto"
+          style={{ backgroundColor: 'var(--bg)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedEpisode.title}
+        >
+          <header
+            className="shrink-0 px-4 pb-2.5 flex items-center justify-between gap-2 border-b"
+            style={{ borderColor: 'var(--border)', paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedEpId('')}
+              aria-label="Back to sickness history"
+              className="btn-press flex items-center gap-1.5 px-2 py-1.5 rounded-xl min-h-[44px] font-semibold"
+            >
+              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+              <span>Back</span>
+            </button>
+          </header>
+
+          <div className="flex-1 overflow-y-auto px-4 py-4 pb-10 space-y-3.5">
+            <div className="surface-card rounded-2xl p-3.5 space-y-3">
+              <div className="min-w-0">
+                <div className="font-semibold text-[16px]">{selectedEpisode.title}</div>
+                <div style={{ color: 'var(--muted)' }}>
+                  Started {getLocalDateKey(selectedEpisode.startedAtUtc)} {selectedEpisode.notes ? `· ${selectedEpisode.notes}` : ''}
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  step="0.1"
+                  value={tempInput}
+                  onChange={(e) => setTempInput(e.target.value)}
+                  aria-label="Temperature in Celsius"
+                  className="w-24 px-3 py-2 rounded-xl surface-subtle tabular min-h-[44px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => void addTemperature(Number(tempInput) || 37.5, selectedEpisode.id)}
+                  className="btn-press flex-1 py-2 rounded-xl font-semibold min-h-[44px]"
+                  style={{ backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' }}
+                >
+                  Log Temp (°C)
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                <input
+                  value={photoCaption}
+                  onChange={(e) => setPhotoCaption(e.target.value)}
+                  placeholder="Photo caption (e.g. Torso rash Day 2)"
+                  className="w-full px-3 py-2 rounded-xl surface-subtle min-h-[44px]"
+                />
+                <label className="btn-press w-full py-2.5 rounded-xl surface-subtle font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px]">
+                  <Camera className="w-4 h-4" aria-hidden="true" />
+                  <span>Add Photo (tap thumbnails to zoom)</span>
+                  <input type="file" accept="image/*" onChange={(e) => void handlePhotoUpload(e)} className="hidden" />
+                </label>
+              </div>
+
+              {episodePhotos.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  {episodePhotos.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setLightboxPhoto(p)}
+                      className="btn-press surface-subtle rounded-xl p-2 space-y-1 text-left"
+                    >
+                      <img src={p.previewUrl} alt={p.caption} className="w-full h-28 object-cover rounded-lg" />
+                      <div className="font-medium truncate">{p.caption}</div>
+                      <div className="text-[12px] tabular" style={{ color: 'var(--muted)' }}>
+                        {getLocalDateKey(p.timestampUtc)} {formatLocalTime(p.timestampUtc)}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                <button
+                  type="button"
+                  onClick={() => void resolveSicknessEpisode(selectedEpisode.id, !selectedEpisode.resolvedAtUtc)}
+                  className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[44px]"
+                >
+                  {selectedEpisode.resolvedAtUtc ? 'Reopen Episode' : 'Mark Resolved'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Delete "${selectedEpisode.title}"?`)) {
+                      void deleteSicknessEpisode(selectedEpisode.id);
+                      setSelectedEpId('');
+                    }
+                  }}
+                  className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[44px]"
+                  style={{ color: 'var(--alert)' }}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* FULL-SCREEN PINCH-TO-ZOOM PHOTO LIGHTBOX */}
       {lightboxPhoto && (
         <PhotoLightbox
@@ -687,124 +603,6 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
         />
       )}
 
-      {/* DOCTOR VISIT SUMMARY MODAL */}
-      {doctorOpen && selectedEpisode && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col px-4 overflow-y-auto"
-          style={{
-            backgroundColor: 'var(--bg)',
-            paddingTop: 'max(1rem, env(safe-area-inset-top))',
-            paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom))'
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Doctor Visit Summary"
-        >
-          <div className="max-w-md mx-auto w-full space-y-3.5 pb-10">
-            <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
-              <div>
-                <h2 className="text-base font-semibold">Doctor Visit Summary</h2>
-                <div style={{ color: 'var(--muted)' }}>{activeChild.name} · {age.label}</div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const peak = episodeTemps.length ? `${Math.max(...episodeTemps.map((t) => t.tempC)).toFixed(1)}°C` : 'N/A';
-                    const text = [
-                      `Doctor Visit Summary - ${activeChild.name} (${age.label})`,
-                      `Episode: ${selectedEpisode.title}`,
-                      `Peak Temp: ${peak} | Wet nappies today: ${todayWetCount} | Weight: ${latestGrowth?.weightKg ?? '--'} kg`,
-                      selectedEpisode.notes ? `Notes: ${selectedEpisode.notes}` : ''
-                    ]
-                      .filter(Boolean)
-                      .join('\n');
-                    try {
-                      if (navigator.share) {
-                        await navigator.share({ title: `Doctor Summary - ${activeChild.name}`, text });
-                      } else if (navigator.clipboard) {
-                        await navigator.clipboard.writeText(text);
-                        showToast('Summary copied to clipboard');
-                      }
-                    } catch {
-                      // User cancelled share sheet
-                    }
-                  }}
-                  className="btn-press px-3 py-2 rounded-xl font-semibold min-h-[44px] flex items-center gap-1.5"
-                  style={{ backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }}
-                >
-                  <Share2 className="w-4 h-4" aria-hidden="true" /> Share
-                </button>
-                <button type="button" onClick={() => setDoctorOpen(false)} className="btn-press px-3.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]">
-                  Close
-                </button>
-              </div>
-            </div>
-
-            <div className="surface-card rounded-2xl p-3.5 space-y-2 tabular">
-              <div className="font-semibold text-[14px]">{selectedEpisode.title}</div>
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="surface-subtle rounded-xl p-2">
-                  <div style={{ color: 'var(--muted)' }}>Peak Temp</div>
-                  <div className="font-bold" style={{ color: 'var(--alert)' }}>
-                    {episodeTemps.length ? `${Math.max(...episodeTemps.map((t) => t.tempC)).toFixed(1)}°C` : '--'}
-                  </div>
-                </div>
-                <div className="surface-subtle rounded-xl p-2">
-                  <div style={{ color: 'var(--muted)' }}>Wet (Today)</div>
-                  <div className="font-bold">{todayWetCount}</div>
-                </div>
-                <div className="surface-subtle rounded-xl p-2">
-                  <div style={{ color: 'var(--muted)' }}>Weight</div>
-                  <div className="font-bold">{latestGrowth?.weightKg ?? '--'} kg</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="surface-card rounded-2xl p-3.5 space-y-1.5">
-              <div className="font-semibold text-[14px]">Recent Temperatures &amp; Medications</div>
-              {episodeTemps.slice(0, 6).map((t) => (
-                <div key={t.id} className="flex justify-between tabular py-1 border-b" style={{ borderColor: 'var(--border)' }}>
-                  <span>Temp {t.tempC.toFixed(1)}°C</span>
-                  <span style={{ color: 'var(--muted)' }}>{getLocalDateKey(t.timestampUtc)} {formatLocalTime(t.timestampUtc)}</span>
-                </div>
-              ))}
-              {recentRoutineLogs.slice(0, 6).map((rl) => {
-                const rt = routines.find((r) => r.id === rl.routineId);
-                return (
-                  <div key={rl.id} className="flex justify-between tabular py-1 border-b" style={{ borderColor: 'var(--border)' }}>
-                    <span>{rt?.name ?? 'Routine'} ({rl.doseGiven ?? ''})</span>
-                    <span style={{ color: 'var(--muted)' }}>{formatLocalTime(rl.timestampUtc)}</span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {episodePhotos.length > 0 && (
-              <div className="surface-card rounded-2xl p-3.5 space-y-2">
-                <div className="font-semibold text-[14px]">Episode Photos ({episodePhotos.length} · tap to zoom)</div>
-                <div className="grid grid-cols-2 gap-2">
-                  {episodePhotos.map((p) => (
-                    <button key={p.id} type="button" onClick={() => setLightboxPhoto(p)} className="surface-subtle rounded-xl p-2 space-y-1 text-left">
-                      <img src={p.previewUrl} alt={p.caption} className="w-full h-28 object-cover rounded-lg" />
-                      <div className="font-medium truncate">{p.caption}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="btn-press w-full py-3 rounded-full font-bold flex items-center justify-center gap-2 min-h-[48px]"
-              style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
-            >
-              <FileText className="w-4 h-4" aria-hidden="true" /> Print / Save Doctor PDF
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

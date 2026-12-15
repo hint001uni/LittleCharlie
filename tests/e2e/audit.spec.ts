@@ -62,6 +62,11 @@ test('end-to-end flows: Sleep pause/review/save, Nappy returns Home, persistent 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Sleep saved');
 
+  // Home tile order: Nappy appears above Solids
+  const nappyBox = await page.getByRole('button', { name: /^Nappy/i }).first().boundingBox();
+  const solidsBox = await page.getByRole('button', { name: /^Solids/i }).first().boundingBox();
+  expect(nappyBox && solidsBox && nappyBox.y < solidsBox.y).toBeTruthy();
+
   // Nappy modal: Save returns straight to Home
   await page.getByRole('button', { name: /Nappy/i }).first().click();
   await expect(page.getByRole('dialog', { name: 'Add nappy' })).toBeVisible();
@@ -74,20 +79,42 @@ test('end-to-end flows: Sleep pause/review/save, Nappy returns Home, persistent 
   await expect(page.getByText('AU Top-9 Allergens')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
 
-  // Reports: Day / Week / List / Summary
+  // Reports: Day / Week / List / Summary + Calendar selection & Today jump
   await page.getByRole('button', { name: 'Reports', exact: true }).click();
   await expect(page.getByRole('button', { name: /^week$/i })).toBeVisible();
+
+  const dateBtns = page.locator('button[data-date-key]');
+  const initialWeekKeys = await dateBtns.evaluateAll((els) => els.map((el) => el.getAttribute('data-date-key')));
+  expect(initialWeekKeys.length).toBe(7);
+
+  // Tapping an earlier date selects it without shifting the week
+  await dateBtns.nth(2).click();
+  const afterPickKeys = await dateBtns.evaluateAll((els) => els.map((el) => el.getAttribute('data-date-key')));
+  expect(afterPickKeys).toEqual(initialWeekKeys);
+  await expect(dateBtns.nth(2)).toHaveAttribute('aria-pressed', 'true');
+
+  // Previous week shifts the strip; Today jumps back to the original week with today selected
+  await page.getByRole('button', { name: 'Previous week' }).click();
+  const prevWeekKeys = await dateBtns.evaluateAll((els) => els.map((el) => el.getAttribute('data-date-key')));
+  expect(prevWeekKeys).not.toEqual(initialWeekKeys);
+
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  const afterTodayKeys = await dateBtns.evaluateAll((els) => els.map((el) => el.getAttribute('data-date-key')));
+  expect(afterTodayKeys).toEqual(initialWeekKeys);
+  await expect(dateBtns.nth(6)).toHaveAttribute('aria-pressed', 'true');
+
   await page.getByRole('button', { name: /^summary$/i }).click();
   await expect(page.getByText('7d Avg Sleep')).toBeVisible();
 
   // Health sub-tabs: Q&A, Sleepwear TOG Guide, Insights (Tummy Time & Milestones)
   await page.getByRole('button', { name: 'Health', exact: true }).click();
   await page.getByLabel('Search offline Australian health guidance').fill('fever');
-  await expect(page.getByText('Fever in babies and children')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Fever in babies and children', exact: true })).toBeVisible();
+  await page.getByLabel('Search offline Australian health guidance').fill('tummy time');
+  await expect(page.getByRole('heading', { name: /Tummy time/i }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Sleepwear', exact: true }).click();
   await expect(page.getByText('Nursery Room Temp')).toBeVisible();
   await page.getByRole('button', { name: 'Insights', exact: true }).click();
-  await expect(page.getByText('Tummy Time Timer')).toBeVisible();
   await expect(page.getByText('Milestones Checklist')).toBeVisible();
 });
 
