@@ -24,6 +24,35 @@ input, textarea, select, [contenteditable="true"] {
   caret-color: var(--sleep);
 }
 
+/* iOS Safari zooms the page when a focused field is under 16px and does not zoom back.
+   Keep form fields at 16px on touch devices so typing the passphrase never leaves the layout zoomed. */
+@media (pointer: coarse) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+}
+
+/* iOS Safari gives date/time inputs a fixed intrinsic width and collapses empty ones,
+   which made the empty Due Date field overflow its grid column. Normalise them. */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.25em;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }

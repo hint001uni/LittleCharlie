@@ -42,6 +42,25 @@ test('captures Dark and Light screenshots and verifies Huckleberry redesign metr
   }
 });
 
+test('first-run setup: every field stays inside its card (no date input overflow)', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Create Child Profile')).toBeVisible();
+  const overflows = await page.evaluate(() => {
+    const bad: string[] = [];
+    document.querySelectorAll('form').forEach((form) => {
+      const card = form.getBoundingClientRect();
+      form.querySelectorAll('input, select, button').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && (r.right > card.right + 0.5 || r.left < card.left - 0.5)) {
+          bad.push(`${el.tagName}[${el.getAttribute('type') ?? ''}] right=${r.right.toFixed(1)} card=${card.right.toFixed(1)}`);
+        }
+      });
+    });
+    return bad;
+  });
+  expect(overflows).toEqual([]);
+});
+
 test('end-to-end flows: Sleep pause/review/save, Nappy returns Home, persistent alert hide, Health Q&A', async ({ page }) => {
   await page.goto('/?demo=1');
 

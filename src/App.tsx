@@ -86,11 +86,11 @@ function FirstRunSetup() {
         <div className="text-[14px] font-semibold">Create Child Profile</div>
         <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Child name" className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]" />
         <div className="grid grid-cols-2 gap-2">
-          <label className="space-y-1">
+          <label className="space-y-1 min-w-0">
             <span style={{ color: 'var(--muted)' }}>Date of Birth</span>
             <input required type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
           </label>
-          <label className="space-y-1">
+          <label className="space-y-1 min-w-0">
             <span style={{ color: 'var(--muted)' }}>Due Date (optional)</span>
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
           </label>
