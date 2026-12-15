@@ -789,10 +789,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const now = new Date().toISOString();
     const id = uid('ph');
     const storagePath = `${settings.householdId}/${activeChild.id}/${episodeId}/${id}.jpg`;
-    const record: SicknessPhoto = { id, childId: activeChild.id, episodeId, timestampUtc: now, caption, blob, storagePath, updatedAt: now };
+    let dataUrl: string | undefined;
+    if (blob.size <= 350_000) {
+      dataUrl = await new Promise<string | undefined>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
+        reader.onerror = () => resolve(undefined);
+        reader.readAsDataURL(blob);
+      });
+    }
+    const record: SicknessPhoto = { id, childId: activeChild.id, episodeId, timestampUtc: now, caption, blob, dataUrl, storagePath, updatedAt: now };
     await db.photos.put(record);
     await bumpSync('photos', id, 'upsert', { ...record, blob: undefined });
-    showToast('Photo saved to gallery');
+    showToast('Photo saved & synced');
   }, [activeChild, settings.householdId, bumpSync, showToast]);
 
   const logRoutineDose = useCallback(async (routine: CustomRoutine) => {

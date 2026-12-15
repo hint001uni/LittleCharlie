@@ -5,6 +5,7 @@ import { calculatePercentile, getReferenceCurve } from '@/domain/percentiles';
 import type { GrowthMetric } from '@/domain/percentiles';
 import { diffMinutesUtc, formatDurationMinutes, formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { getNursingTotalSeconds, getSleepElapsedSeconds } from '@/domain/timers';
+import { splitSleepByLocalDate } from '@/domain/sleepSplit';
 import { SleepModal } from '@/features/modals/SleepModal';
 import { FeedModal } from '@/features/modals/FeedModal';
 import { NappyModal } from '@/features/modals/NappyModal';
@@ -51,7 +52,7 @@ function formatOrdinal(n: number): string {
 }
 
 export function TrackTab() {
-  const { activeChild, sleeps, feeds, nappies, foods, growths, addGrowth, deleteFood } = useApp();
+  const { activeChild, sleeps, feeds, nappies, foods, growths, addGrowth, deleteGrowth, deleteFood } = useApp();
 
   const [view, setView] = useState<ReportView>('day');
   const [filter, setFilter] = useState<CategoryFilter>('all');
@@ -93,20 +94,39 @@ export function TrackTab() {
 
     if (filter === 'all' || filter === 'sleep') {
       for (const s of sleeps) {
-        const durMins = Math.max(1, Math.round(getSleepElapsedSeconds(s) / 60));
-        items.push({
-          id: s.id,
-          category: 'sleep',
-          dateKey: getLocalDateKey(s.startUtc),
-          startUtc: s.startUtc,
-          startMinOfDay: minutesOfDayLocal(s.startUtc),
-          durationMins: durMins,
-          title: s.kind === 'night' ? 'Night sleep' : 'Nap',
-          detail: `${formatLocalTime(s.startUtc)} · ${s.endUtc ? formatDurationMinutes(durMins) : 'Running'}${s.notes ? ` · ${s.notes}` : ''}`,
-          color: 'var(--tile-sleep-bg)',
-          textColor: 'var(--tile-sleep-fg)',
-          rawSleep: s
-        });
+        const totalDurMins = Math.max(1, Math.round(getSleepElapsedSeconds(s) / 60));
+        const segments = splitSleepByLocalDate(s);
+        if (segments.length === 0) {
+          items.push({
+            id: s.id,
+            category: 'sleep',
+            dateKey: getLocalDateKey(s.startUtc),
+            startUtc: s.startUtc,
+            startMinOfDay: minutesOfDayLocal(s.startUtc),
+            durationMins: totalDurMins,
+            title: s.kind === 'night' ? 'Night sleep' : 'Nap',
+            detail: `${formatLocalTime(s.startUtc)} · ${s.endUtc ? formatDurationMinutes(totalDurMins) : 'Running'}${s.notes ? ` · ${s.notes}` : ''}`,
+            color: 'var(--tile-sleep-bg)',
+            textColor: 'var(--tile-sleep-fg)',
+            rawSleep: s
+          });
+        } else {
+          segments.forEach((seg, idx) => {
+            items.push({
+              id: segments.length > 1 ? `${s.id}-seg-${idx}` : s.id,
+              category: 'sleep',
+              dateKey: seg.dateKey,
+              startUtc: s.startUtc,
+              startMinOfDay: seg.startMin,
+              durationMins: Math.max(1, seg.durationMins),
+              title: s.kind === 'night' ? 'Night sleep' : 'Nap',
+              detail: `${formatLocalTime(s.startUtc)} · ${s.endUtc ? formatDurationMinutes(totalDurMins) : 'Running'}${s.notes ? ` · ${s.notes}` : ''}`,
+              color: 'var(--tile-sleep-bg)',
+              textColor: 'var(--tile-sleep-fg)',
+              rawSleep: s
+            });
+          });
+        }
       }
     }
 
@@ -386,6 +406,39 @@ export function TrackTab() {
               Save Growth Record
             </button>
           </form>
+
+          {growths.length > 0 && (
+            <div className="surface-card rounded-2xl p-3.5 space-y-2">
+              <div className="font-semibold text-[14px]">Growth History</div>
+              {[...growths]
+                .sort((a, b) => b.date.localeCompare(a.date))
+                .slice(0, 12)
+                .map((g) => (
+                  <div key={g.id} className="surface-subtle rounded-xl px-3 py-2 flex items-center justify-between gap-2 tabular">
+                    <div className="min-w-0">
+                      <div className="font-semibold">{g.date}</div>
+                      <div className="text-[12px]" style={{ color: 'var(--muted)' }}>
+                        {[
+                          g.weightKg ? `${g.weightKg} kg` : null,
+                          g.lengthCm ? `${g.lengthCm} cm` : null,
+                          g.headCm ? `Head ${g.headCm} cm` : null
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void deleteGrowth(g.id)}
+                      className="btn-press px-3 py-1.5 rounded-lg surface-card text-[12px] font-medium min-h-[40px]"
+                      style={{ color: 'var(--alert)' }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
       ) : (
         <>

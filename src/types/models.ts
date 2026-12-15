@@ -243,6 +243,7 @@ export interface AppSettings {
   sicknessTileEnabled?: boolean;
   predictionDisplay?: 'clock' | 'countdown';
   dismissedAlerts?: Record<string, string>;
+  completedMilestones?: Record<string, string>;
   pushPrefs?: PushPreferences;
   householdId: string;
   householdInviteCode: string;

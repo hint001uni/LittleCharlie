@@ -11,6 +11,8 @@ interface SolidsModalProps {
   onClose: () => void;
 }
 
+const AU_TOP_9_ALLERGENS = ['Egg', 'Peanut', 'Dairy', 'Soy', 'Wheat', 'Sesame', 'Tree Nuts', 'Fish', 'Shellfish'] as const;
+
 export function SolidsModal({ open, onClose }: SolidsModalProps) {
   const { foods, addFoodEntry } = useApp();
   const [foodName, setFoodName] = useState('');
@@ -104,6 +106,39 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
               </div>
             </div>
           )}
+
+          {/* AU Top-9 Allergen Tracker (ASCIA) */}
+          <div className="space-y-1.5 text-[13px]">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold" style={{ color: 'var(--muted)' }}>AU Top-9 Allergens</span>
+              <span className="text-[12px] tabular" style={{ color: 'var(--muted)' }}>
+                {AU_TOP_9_ALLERGENS.filter((a) => foods.some((f) => f.foodName.toLowerCase().includes(a.toLowerCase()))).length}/9 tried
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {AU_TOP_9_ALLERGENS.map((allergen) => {
+                const matches = foods.filter((f) => f.foodName.toLowerCase().includes(allergen.toLowerCase()));
+                const hasReaction = matches.some((f) => f.reaction === 'allergy' || f.reaction === 'sensitivity');
+                const tried = matches.length > 0;
+                const style = hasReaction
+                  ? { backgroundColor: 'var(--alert-bg)', color: 'var(--alert)', border: '1px solid var(--alert)' }
+                  : tried
+                  ? { backgroundColor: 'var(--nappy-bg)', color: 'var(--nappy)', border: '1px solid var(--nappy)' }
+                  : { backgroundColor: 'var(--card-2)', color: 'var(--muted)', border: '1px solid var(--border)' };
+                return (
+                  <button
+                    key={allergen}
+                    type="button"
+                    onClick={() => setFoodName(allergen)}
+                    className="btn-press px-2.5 py-1.5 rounded-full text-[12px] font-medium min-h-[36px]"
+                    style={style}
+                  >
+                    {tried ? (hasReaction ? '! ' : '✓ ') : ''}{allergen}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="flex items-center justify-between gap-3 py-2 border-b text-[14px]" style={{ borderColor: 'var(--border)' }}>
             <label htmlFor="solids-time-input" style={{ color: 'var(--muted)' }}>Time</label>

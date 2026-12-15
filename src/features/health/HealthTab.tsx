@@ -7,8 +7,12 @@ import {
   ExternalLink,
   FileText,
   HeartPulse,
+  Pause,
+  Play,
   Plus,
+  RotateCcw,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Stethoscope
@@ -19,7 +23,7 @@ import { SleepwearGuide } from '@/features/health/SleepwearGuide';
 import { searchHealthArticles } from '@/domain/healthSearch';
 import { compressImageToBlob } from '@/domain/photoCompression';
 import { getAgeBaseline } from '@/domain/predictions';
-import { formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
+import { formatClockSeconds, formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { getScheduleForState } from '@/domain/vaccines';
 import type { SicknessPhoto } from '@/types/models';
 
@@ -28,6 +32,7 @@ export type HealthSubTab = 'sickness' | 'qa' | 'sleepwear' | 'vaccines' | 'insig
 export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) {
   const {
     activeChild,
+    settings,
     vaccines,
     sicknesses,
     temperatures,
@@ -42,8 +47,19 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     deleteSicknessEpisode,
     addSicknessPhoto,
     addCustomRoutine,
-    toggleVaccine
+    toggleVaccine,
+    updateSettings,
+    showToast
   } = useApp();
+
+  const [tummyRunning, setTummyRunning] = useState(false);
+  const [tummySec, setTummySec] = useState(0);
+
+  useEffect(() => {
+    if (!tummyRunning) return;
+    const id = setInterval(() => setTummySec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [tummyRunning]);
 
   const [sub, setSub] = useState<HealthSubTab>(initialSub);
   const [query, setQuery] = useState('');
@@ -531,6 +547,40 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
       {/* AGE INSIGHTS */}
       {sub === 'insights' && (
         <section className="space-y-3">
+          {/* Tummy Time Quick Timer */}
+          <div className="surface-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[14px] font-semibold">Tummy Time Timer</div>
+              <div className="text-[20px] font-bold tabular mt-0.5" style={{ color: 'var(--sleep)' }}>
+                {formatClockSeconds(tummySec)}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {tummySec > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTummyRunning(false);
+                    setTummySec(0);
+                  }}
+                  aria-label="Reset tummy time"
+                  className="btn-press w-11 h-11 rounded-xl surface-subtle flex items-center justify-center"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setTummyRunning((r) => !r)}
+                className="btn-press px-4 py-2 rounded-xl font-semibold min-h-[44px] flex items-center gap-1.5"
+                style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
+              >
+                {tummyRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                {tummyRunning ? 'Pause' : 'Start'}
+              </button>
+            </div>
+          </div>
+
           <div className="surface-card rounded-2xl p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14px] font-semibold flex items-center gap-1.5">
@@ -545,11 +595,33 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
             </div>
           </div>
 
-          <div className="surface-card rounded-2xl p-3.5 space-y-1.5">
-            <div className="font-semibold text-[14px]" style={{ color: 'var(--nappy)' }}>Milestones to Watch</div>
-            <ul className="list-disc pl-4 space-y-1">
-              {baseline.milestones.map((m, i) => <li key={i}>{m}</li>)}
-            </ul>
+          <div className="surface-card rounded-2xl p-3.5 space-y-2">
+            <div className="font-semibold text-[14px]" style={{ color: 'var(--nappy)' }}>Milestones Checklist</div>
+            <div className="space-y-1.5">
+              {baseline.milestones.map((m) => {
+                const key = `${activeChild.id}:${m}`;
+                const doneDate = settings.completedMilestones?.[key];
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      const next = { ...(settings.completedMilestones ?? {}) };
+                      if (doneDate) delete next[key];
+                      else next[key] = getLocalDateKey();
+                      void updateSettings({ completedMilestones: next });
+                    }}
+                    className="btn-press w-full text-left surface-subtle rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 min-h-[44px]"
+                  >
+                    <span className={doneDate ? 'line-through opacity-75' : ''}>{m}</span>
+                    <span className="shrink-0 flex items-center gap-1 text-[12px] font-semibold tabular" style={{ color: doneDate ? 'var(--nappy)' : 'var(--muted)' }}>
+                      {doneDate ? <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> : <Circle className="w-4 h-4" aria-hidden="true" />}
+                      {doneDate ? doneDate : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="surface-card rounded-2xl p-3.5 space-y-1.5">
@@ -590,9 +662,39 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                 <h2 className="text-base font-semibold">Doctor Visit Summary</h2>
                 <div style={{ color: 'var(--muted)' }}>{activeChild.name} · {age.label}</div>
               </div>
-              <button type="button" onClick={() => setDoctorOpen(false)} className="btn-press px-3.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]">
-                Close
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const peak = episodeTemps.length ? `${Math.max(...episodeTemps.map((t) => t.tempC)).toFixed(1)}°C` : 'N/A';
+                    const text = [
+                      `Doctor Visit Summary - ${activeChild.name} (${age.label})`,
+                      `Episode: ${selectedEpisode.title}`,
+                      `Peak Temp: ${peak} | Wet nappies today: ${todayWetCount} | Weight: ${latestGrowth?.weightKg ?? '--'} kg`,
+                      selectedEpisode.notes ? `Notes: ${selectedEpisode.notes}` : ''
+                    ]
+                      .filter(Boolean)
+                      .join('\n');
+                    try {
+                      if (navigator.share) {
+                        await navigator.share({ title: `Doctor Summary - ${activeChild.name}`, text });
+                      } else if (navigator.clipboard) {
+                        await navigator.clipboard.writeText(text);
+                        showToast('Summary copied to clipboard');
+                      }
+                    } catch {
+                      // User cancelled share sheet
+                    }
+                  }}
+                  className="btn-press px-3 py-2 rounded-xl font-semibold min-h-[44px] flex items-center gap-1.5"
+                  style={{ backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }}
+                >
+                  <Share2 className="w-4 h-4" aria-hidden="true" /> Share
+                </button>
+                <button type="button" onClick={() => setDoctorOpen(false)} className="btn-press px-3.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]">
+                  Close
+                </button>
+              </div>
             </div>
 
             <div className="surface-card rounded-2xl p-3.5 space-y-2 tabular">

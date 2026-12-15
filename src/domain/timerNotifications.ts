@@ -42,3 +42,11 @@ export function notifySleepStarted(childName: string, startUtc: string) {
     body: `${childName} · Tap to open LittleCharlie`
   });
 }
+
+export function notifyNursingStarted(childName: string, side: 'L' | 'R', startUtc: string) {
+  void showActiveTimerNotification({
+    tag: 'lc-active-feed',
+    title: `Nursing (${side === 'L' ? 'Left' : 'Right'}) since ${formatLocalTime(startUtc)}`,
+    body: `${childName} · Tap to open LittleCharlie`
+  });
+}

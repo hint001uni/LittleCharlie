@@ -8,6 +8,7 @@ import {
   getNursingTotalSeconds,
   toLocalDateTimeInput
 } from '@/domain/timers';
+import { clearActiveTimerNotification, notifyNursingStarted } from '@/domain/timerNotifications';
 import type { FeedLog } from '@/types/models';
 
 interface FeedModalProps {
@@ -19,6 +20,7 @@ interface FeedModalProps {
 
 export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: FeedModalProps) {
   const {
+    activeChild,
     feeds,
     toggleNursingSide,
     saveNursingFeed,
@@ -99,6 +101,7 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
       if (activeNursing) {
         const startIso = startStr === toLocalDateTimeInput(activeNursing.startUtc) ? activeNursing.startUtc : parsedStart;
         await saveNursingFeed(activeNursing.id, { startUtc: startIso, notes: notes.trim() || undefined });
+        await clearActiveTimerNotification('lc-active-feed');
       }
       onClose();
       return;
@@ -187,7 +190,15 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
                     <button
                       key={side}
                       type="button"
-                      onClick={() => void toggleNursingSide(side)}
+                      onClick={async () => {
+                        const wasActive = active;
+                        await toggleNursingSide(side);
+                        if (!wasActive && activeChild) {
+                          notifyNursingStarted(activeChild.name, side, activeNursing?.startUtc ?? new Date().toISOString());
+                        } else if (wasActive) {
+                          await clearActiveTimerNotification('lc-active-feed');
+                        }
+                      }}
                       className="btn-press rounded-full flex flex-col items-center justify-center gap-1 font-bold tabular transition-transform"
                       style={{
                         width: active ? '138px' : '116px',
