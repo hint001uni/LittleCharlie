@@ -1,17 +1,18 @@
-// Supabase Edge Function: Best-effort AU product URL metadata inspector
-// Strict AU retailer allowlist, 4s timeout, 512 KB cap. Falls back gracefully on WAF/bot blocks.
+// Supabase Edge Function: Best-effort AU/global product URL metadata & price inspector
+// Blocks private/local network hosts (SSRF-safe), 6s timeout, 512 KB cap.
 
-const ALLOWED_HOSTS = [
-  'chemistwarehouse.com.au',
-  'woolworths.com.au',
-  'coles.com.au',
-  'bigw.com.au',
-  'amazon.com.au',
-  'babybunting.com.au',
-  'target.com.au',
-  'kmart.com.au',
-  'priceline.com.au'
-];
+function isPrivateHost(host: string): boolean {
+  return (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host.startsWith('[')
+  );
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -30,8 +31,8 @@ Deno.serve(async (req: Request) => {
 
     const parsed = new URL(url);
     const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
-    if (!ALLOWED_HOSTS.some((d) => host === d || host.endsWith(`.${d}`))) {
-      return Response.json({ blocked: true, reason: 'Domain not on AU retailer allowlist' });
+    if (parsed.protocol !== 'https:' || isPrivateHost(host)) {
+      return Response.json({ blocked: true, reason: 'Only public HTTPS product URLs are allowed' }, { headers: { 'Access-Control-Allow-Origin': '*' } });
     }
 
     const corsHeaders = { 'Access-Control-Allow-Origin': '*' };
