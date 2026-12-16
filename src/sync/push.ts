@@ -201,6 +201,33 @@ export async function cancelPushReminder(id: string): Promise<void> {
   }
 }
 
+export async function sendPartnerTimerPush(params: {
+  householdId: string;
+  id: string;
+  title: string;
+  body: string;
+}): Promise<void> {
+  try {
+    const client = await getSupabaseClient();
+    if (!client) return;
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return;
+    await schedulePushReminder({
+      id: params.id,
+      householdId: params.householdId,
+      category: 'partnerUpdates',
+      urgent: true,
+      dueAtUtc: new Date().toISOString(),
+      title: params.title,
+      body: params.body
+    });
+    // Trigger immediate delivery instead of waiting for the 5-minute cron
+    void client.functions.invoke('send-push', { body: { mode: 'cron' } });
+  } catch {
+    // Offline-first: never block local logging
+  }
+}
+
 export async function sendTestPush(householdId: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const client = await getSupabaseClient();

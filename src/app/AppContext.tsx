@@ -11,11 +11,11 @@ import {
   subscribeToHouseholdRealtime,
   wipeHouseholdCloud
 } from '@/db/sync';
-import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
+import { getChildAgeInfo, getLocalDateKey, formatLocalTime } from '@/domain/time';
 import { predictSchedule } from '@/domain/predictions';
 import { getNursingSideSeconds, getNursingTotalSeconds, getSleepElapsedSeconds, inferSleepKindByTime } from '@/domain/timers';
-import { notifyNursingStarted, notifySleepStarted } from '@/domain/timerNotifications';
-import { cancelPushReminder, schedulePushReminder } from '@/sync/push';
+import { clearActiveTimerNotification, notifyNursingStarted, notifySleepStarted } from '@/domain/timerNotifications';
+import { cancelPushReminder, schedulePushReminder, sendPartnerTimerPush } from '@/sync/push';
 import type {
   AppSettings,
   BreastSide,
@@ -325,10 +325,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [cloudAuth.signedIn, settings.householdId, reloadAll]);
 
-  // Keep active Sleep / Nursing notification HH:MM elapsed duration fresh every 60s
+  // Keep active Sleep / Nursing notification HH:MM elapsed duration in sync across both phones
   useEffect(() => {
     const activeSleep = sleeps.find((s) => !s.endUtc && !s.pausedAtUtc);
     const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast' && f.activeSide);
+
+    if (!activeSleep) void clearActiveTimerNotification('lc-active-sleep');
+    if (!activeNursing) void clearActiveTimerNotification('lc-active-feed');
     if (!activeSleep && !activeNursing) return;
 
     const refresh = () => {
@@ -339,6 +342,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc, getNursingTotalSeconds(activeNursing));
       }
     };
+
+    // Fire immediately so a sleep/nursing started on the partner phone shows here right away
+    refresh();
 
     const id = window.setInterval(refresh, 60000);
     const onVis = () => {
@@ -469,8 +475,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.put(record);
     setSleeps((prev) => [...prev, record]);
     await bumpSync('sleeps', record.id, 'upsert', record);
+    if (cloudAuth.signedIn) {
+      void sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `sleep-start-${record.id}`,
+        title: `Sleeping since ${formatLocalTime(record.startUtc)}`,
+        body: '00:00'
+      });
+    }
     return record;
-  }, [activeChild, sleeps, bumpSync]);
+  }, [activeChild, sleeps, bumpSync, cloudAuth.signedIn, settings.householdId]);
 
   const pauseSleep = useCallback(async (id: string) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));

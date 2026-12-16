@@ -417,7 +417,7 @@ function AppShell() {
           backgroundColor: 'var(--nav-bg)',
           borderColor: 'var(--border)',
           backdropFilter: 'blur(12px)',
-          paddingBottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) - 0.75rem))'
+          paddingBottom: '0.5rem'
         }}
       >
         {navItems.map((item) => {
