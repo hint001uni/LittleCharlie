@@ -166,7 +166,7 @@ test('mobile back button / edge-swipe navigation stack and double-back guard on 
   await page.getByRole('button', { name: 'Health', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sleepwear', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Shop', exact: true }).click();
-  await expect(page.getByText('Monthly Spend')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Track Item/i })).toBeVisible();
 
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Sleepwear', exact: true })).toBeVisible();

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { ExternalLink, Pencil, Plus, Sparkles, Store, Tag, TrendingDown } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { cleanProductUrl, findDuplicateTrackedItem, parseProductFromUrl } from '@/domain/shopUrl';
-import { getLocalMonthKey } from '@/domain/time';
 import type { ShopCategory } from '@/types/models';
 
 const AU_STORE_SEARCHES = [
@@ -17,8 +16,7 @@ const AU_STORE_SEARCHES = [
 ];
 
 export function ShopTab() {
-  const { shopItems, expenses, addShopItem, updateShopItem, updateShopItemPrice, addStoreListing, mergeShopItemListing, deleteShopItem, showToast } = useApp();
-  const [selectedMonth, setSelectedMonth] = useState(getLocalMonthKey());
+  const { shopItems, addShopItem, updateShopItem, updateShopItemPrice, addStoreListing, mergeShopItemListing, deleteShopItem, showToast } = useApp();
   const [showAdd, setShowAdd] = useState(false);
   const [addingStoreForId, setAddingStoreForId] = useState<string | null>(null);
   const [searchingItemId, setSearchingItemId] = useState<string | null>(null);
@@ -40,14 +38,6 @@ export function ShopTab() {
   const [current, setCurrent] = useState('');
 
   const deals = shopItems.filter((i) => i.baselinePriceAud > 0 && i.currentPriceAud <= i.baselinePriceAud);
-  const availableMonths = Array.from(new Set([getLocalMonthKey(), ...expenses.map((e) => e.date.slice(0, 7))])).sort().reverse();
-  const monthExpenses = expenses.filter((e) => e.date.startsWith(selectedMonth));
-  const totalMonthAud = monthExpenses.reduce((sum, e) => sum + e.totalAud, 0);
-
-  const byCategory = monthExpenses.reduce<Record<string, number>>((acc, e) => {
-    acc[e.category] = (acc[e.category] ?? 0) + e.totalAud;
-    return acc;
-  }, {});
 
   const duplicateMatch = name.trim() || url.trim()
     ? findDuplicateTrackedItem(name, cleanProductUrl(url), shopItems)
@@ -187,43 +177,17 @@ export function ShopTab() {
         </div>
       )}
 
-      {/* Monthly Baby Expenses Summary */}
-      <div className="surface-card rounded-2xl p-3.5 space-y-2 tabular">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span style={{ color: 'var(--muted)' }}>Monthly Spend</span>
-              <select
-                aria-label="Select expense month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="px-2 py-1 rounded-lg surface-subtle tabular min-h-[40px]"
-              >
-                {availableMonths.slice(0, 60).map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </select>
-            </div>
-            <div className="text-xl font-bold mt-1">${totalMonthAud.toFixed(2)} AUD</div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowAdd((s) => !s)}
-            className="btn-press px-3.5 py-2 rounded-xl font-semibold flex items-center gap-1 min-h-[44px]"
-            style={{ backgroundColor: 'var(--shop)', color: '#111318' }}
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" /> Track Item
-          </button>
-        </div>
-        {Object.keys(byCategory).length > 0 && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {Object.entries(byCategory).map(([cat, amt]) => (
-              <span key={cat} className="px-2.5 py-1 rounded-lg surface-subtle capitalize">
-                {cat}: ${amt.toFixed(2)}
-              </span>
-            ))}
-          </div>
-        )}
+      {/* Tracked Items Header */}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[16px] font-bold">Tracked Prices ({shopItems.length})</h2>
+        <button
+          type="button"
+          onClick={() => setShowAdd((s) => !s)}
+          className="btn-press px-3.5 py-2 rounded-xl font-semibold flex items-center gap-1 min-h-[44px]"
+          style={{ backgroundColor: 'var(--shop)', color: '#111318' }}
+        >
+          <Plus className="w-4 h-4" aria-hidden="true" /> Track Item
+        </button>
       </div>
 
       {/* Add Tracked Item Form */}
@@ -237,6 +201,7 @@ export function ShopTab() {
               onPaste={(e) => {
                 const pasted = e.clipboardData.getData('text');
                 if (pasted && /^https?:\/\//i.test(pasted.trim())) {
+                  e.preventDefault();
                   void handleAutoDetectUrl(pasted.trim());
                 }
               }}
@@ -490,6 +455,7 @@ export function ShopTab() {
                       onPaste={(e) => {
                         const pasted = e.clipboardData.getData('text');
                         if (pasted && /^https?:\/\//i.test(pasted.trim())) {
+                          e.preventDefault();
                           void handleAutoDetectStoreUrl(pasted.trim());
                         }
                       }}

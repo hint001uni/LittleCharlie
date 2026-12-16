@@ -18,8 +18,13 @@ const TRACKING_PARAMS = [
 ];
 
 export function cleanProductUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
+  let trimmed = rawUrl.trim();
   if (!trimmed) return '';
+  // Guard against accidentally concatenated duplicate URLs (e.g. "https://a/bhttps://a/b")
+  const secondProto = trimmed.indexOf('http', 8);
+  if (secondProto > 8 && /^https?:\/\//i.test(trimmed.slice(secondProto))) {
+    trimmed = trimmed.slice(0, secondProto);
+  }
   try {
     const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
     // Canonicalise Amazon AU product URLs to clean /dp/ASIN

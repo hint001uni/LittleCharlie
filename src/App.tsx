@@ -1,16 +1,53 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { BarChart3, Heart, PlusCircle, Settings, ShoppingBag, X } from 'lucide-react';
 import { AppProvider, useApp } from '@/app/AppContext';
 import { consumeProgrammaticPop, popTopOverlay, useBackClose } from '@/app/backNav';
 import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { TodayTab } from '@/features/today/TodayTab';
+import { TrackTab } from '@/features/track/TrackTab';
+import { ShopTab } from '@/features/shop/ShopTab';
+import { MoreTab } from '@/features/more/MoreTab';
 import type { AuState, Sex } from '@/types/models';
 import type { HealthSubTab } from '@/features/health/HealthTab';
 
-const TrackTab = lazy(() => import('@/features/track/TrackTab').then((m) => ({ default: m.TrackTab })));
 const HealthTab = lazy(() => import('@/features/health/HealthTab').then((m) => ({ default: m.HealthTab })));
-const ShopTab = lazy(() => import('@/features/shop/ShopTab').then((m) => ({ default: m.ShopTab })));
-const MoreTab = lazy(() => import('@/features/more/MoreTab').then((m) => ({ default: m.MoreTab })));
+
+// Catches stale-chunk 404 errors after a new PWA deploy instead of crashing to a blank screen
+class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch() {
+    try {
+      const key = 'lc-chunk-reload';
+      const last = Number(sessionStorage.getItem(key) ?? '0');
+      if (Date.now() - last > 15000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    } catch { /* ignore */ }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="py-12 px-4 text-center space-y-3 text-[14px]">
+          <div className="font-semibold">App updated in the background</div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="btn-press px-4 py-2.5 rounded-xl font-semibold min-h-[44px]"
+            style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
+          >
+            Tap to Reload
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type TabId = 'home' | 'reports' | 'health' | 'shop';
 
@@ -310,11 +347,13 @@ function AppShell() {
             }}
           />
         )}
-        <Suspense fallback={<TabFallback />}>
-          {tab === 'reports' && <TrackTab />}
-          {tab === 'health' && <HealthTab initialSub={healthSub} />}
-          {tab === 'shop' && <ShopTab />}
-        </Suspense>
+        {tab === 'reports' && <TrackTab />}
+        {tab === 'shop' && <ShopTab />}
+        <ChunkErrorBoundary>
+          <Suspense fallback={<TabFallback />}>
+            {tab === 'health' && <HealthTab initialSub={healthSub} />}
+          </Suspense>
+        </ChunkErrorBoundary>
       </main>
 
       {/* Settings Drawer (replaces 5th bottom tab for minimalist 4-tab bar) */}
@@ -341,9 +380,7 @@ function AppShell() {
             </button>
           </header>
           <div className="flex-1 overflow-y-auto px-4 py-4 pb-10">
-            <Suspense fallback={<TabFallback />}>
-              <MoreTab />
-            </Suspense>
+            <MoreTab />
           </div>
         </div>
       )}
