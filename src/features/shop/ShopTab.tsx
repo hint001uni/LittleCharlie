@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, Plus, Sparkles, Store, Tag, TrendingDown } from 'lucide-react';
+import { ExternalLink, Pencil, Plus, Sparkles, Store, Tag, TrendingDown } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { cleanProductUrl, findDuplicateTrackedItem, parseProductFromUrl } from '@/domain/shopUrl';
 import { getLocalMonthKey } from '@/domain/time';
@@ -17,12 +17,13 @@ const AU_STORE_SEARCHES = [
 ];
 
 export function ShopTab() {
-  const { shopItems, expenses, addShopItem, updateShopItemPrice, addStoreListing, mergeShopItemListing, deleteShopItem, showToast } = useApp();
+  const { shopItems, expenses, addShopItem, updateShopItem, updateShopItemPrice, addStoreListing, mergeShopItemListing, deleteShopItem, showToast } = useApp();
   const [selectedMonth, setSelectedMonth] = useState(getLocalMonthKey());
   const [showAdd, setShowAdd] = useState(false);
   const [addingStoreForId, setAddingStoreForId] = useState<string | null>(null);
   const [searchingItemId, setSearchingItemId] = useState<string | null>(null);
   const [editingPrice, setEditingPrice] = useState<{ itemId: string; listingId?: string; val: string } | null>(null);
+  const [editingItem, setEditingItem] = useState<{ id: string; name: string; desired: string; category: ShopCategory; packUnits: string } | null>(null);
   const [newStoreName, setNewStoreName] = useState('');
   const [newStorePrice, setNewStorePrice] = useState('');
   const [newStoreUrl, setNewStoreUrl] = useState('');
@@ -67,7 +68,11 @@ export function ShopTab() {
       try {
         const res = await fetch(`${supaUrl.replace(/\/$/, '')}/functions/v1/inspect-product`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: supaKey },
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: supaKey,
+            Authorization: `Bearer ${supaKey}`
+          },
           body: JSON.stringify({ url: parsed.cleanUrl })
         });
         if (res.ok) {
@@ -104,7 +109,11 @@ export function ShopTab() {
       try {
         const res = await fetch(`${supaUrl.replace(/\/$/, '')}/functions/v1/inspect-product`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: supaKey },
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: supaKey,
+            Authorization: `Bearer ${supaKey}`
+          },
           body: JSON.stringify({ url: parsed.cleanUrl })
         });
         if (res.ok) {
@@ -509,6 +518,68 @@ export function ShopTab() {
                 </form>
               )}
 
+              {/* Edit Tracked Item Form */}
+              {editingItem && editingItem.id === item.id && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!editingItem.name.trim()) return;
+                    await updateShopItem(item.id, {
+                      name: editingItem.name.trim(),
+                      category: editingItem.category,
+                      baselinePriceAud: Number(editingItem.desired) || 0,
+                      packUnits: Number(editingItem.packUnits) > 0 ? Number(editingItem.packUnits) : undefined
+                    });
+                    setEditingItem(null);
+                  }}
+                  className="surface-subtle rounded-xl p-2.5 space-y-2"
+                >
+                  <input
+                    required
+                    value={editingItem.name}
+                    onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
+                    placeholder="Item name"
+                    className="w-full px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                  />
+                  <div className="grid grid-cols-3 gap-2 tabular">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={editingItem.desired}
+                      onChange={(e) => setEditingItem({ ...editingItem, desired: e.target.value })}
+                      placeholder="Desired ($)"
+                      aria-label="Desired price"
+                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                    />
+                    <select
+                      value={editingItem.category}
+                      onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value as ShopCategory })}
+                      aria-label="Item category"
+                      className="min-w-0 px-2 py-2 rounded-lg surface-card min-h-[44px]"
+                    >
+                      <option value="nappies">Nappies</option>
+                      <option value="formula">Formula</option>
+                      <option value="wipes">Wipes</option>
+                      <option value="meds">Meds</option>
+                      <option value="gear">Gear</option>
+                      <option value="other">Other</option>
+                    </select>
+                    <input
+                      type="number"
+                      value={editingItem.packUnits}
+                      onChange={(e) => setEditingItem({ ...editingItem, packUnits: e.target.value })}
+                      placeholder="Pack"
+                      aria-label="Pack units"
+                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="submit" className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]" style={{ backgroundColor: 'var(--shop)', color: '#111318' }}>Save</button>
+                    <button type="button" onClick={() => setEditingItem(null)} className="btn-press px-3 py-2 rounded-lg surface-card min-h-[44px]">Cancel</button>
+                  </div>
+                </form>
+              )}
+
               <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
                 <a
                   href={`https://www.google.com.au/search?tbm=shop&q=${encodeURIComponent(item.name)}`}
@@ -532,6 +603,25 @@ export function ShopTab() {
                   className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
                 >
                   <Store className="w-3.5 h-3.5" aria-hidden="true" /> + Store
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingItem((cur) =>
+                      cur?.id === item.id
+                        ? null
+                        : {
+                            id: item.id,
+                            name: item.name,
+                            desired: item.baselinePriceAud > 0 ? item.baselinePriceAud.toFixed(2) : '',
+                            category: item.category,
+                            packUnits: item.packUnits ? String(item.packUnits) : ''
+                          }
+                    )
+                  }
+                  className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Edit
                 </button>
                 <button
                   type="button"

@@ -13,7 +13,8 @@ import {
 } from '@/db/sync';
 import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { predictSchedule } from '@/domain/predictions';
-import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
+import { getNursingSideSeconds, getNursingTotalSeconds, getSleepElapsedSeconds, inferSleepKindByTime } from '@/domain/timers';
+import { notifyNursingStarted, notifySleepStarted } from '@/domain/timerNotifications';
 import { cancelPushReminder, schedulePushReminder } from '@/sync/push';
 import type {
   AppSettings,
@@ -125,6 +126,7 @@ interface AppContextValue {
   toggleVaccine: (scheduleKey: string) => Promise<void>;
   // Shop
   addShopItem: (item: Omit<TrackedItem, 'id' | 'householdId' | 'updatedAt'>) => Promise<void>;
+  updateShopItem: (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits'>>) => Promise<void>;
   restockShopItem: (item: TrackedItem, qty?: number, unitPrice?: number) => Promise<void>;
   updateShopItemPrice: (id: string, newPriceAud: number, listingId?: string) => Promise<void>;
   addStoreListing: (itemId: string, store: string, priceAud: number, productUrl?: string) => Promise<void>;
@@ -151,7 +153,8 @@ function mergeSettings(stored?: Partial<AppSettings>): AppSettings {
     },
     dismissedAlerts: {
       ...(stored?.dismissedAlerts ?? {})
-    }
+    },
+    pushPrefs: stored?.pushPrefs
   };
 }
 
@@ -322,6 +325,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [cloudAuth.signedIn, settings.householdId, reloadAll]);
 
+  // Keep active Sleep / Nursing notification HH:MM elapsed duration fresh every 60s
+  useEffect(() => {
+    const activeSleep = sleeps.find((s) => !s.endUtc && !s.pausedAtUtc);
+    const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast' && f.activeSide);
+    if (!activeSleep && !activeNursing) return;
+
+    const refresh = () => {
+      if (activeSleep) {
+        notifySleepStarted('', activeSleep.startUtc, getSleepElapsedSeconds(activeSleep));
+      }
+      if (activeNursing?.activeSide) {
+        notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc, getNursingTotalSeconds(activeNursing));
+      }
+    };
+
+    const id = window.setInterval(refresh, 60000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [sleeps, feeds]);
+
   const activeChild = childrenList.find((c) => c.id === settings.activeChildId) ?? childrenList[0] ?? null;
 
   const bumpSync = useCallback(async (table: string, id: string, op: 'upsert' | 'delete', payload?: unknown) => {
@@ -343,11 +372,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...patch,
       alertRules: { ...current.alertRules, ...(patch.alertRules ?? {}) },
       dismissedAlerts: patch.dismissedAlerts ?? current.dismissedAlerts,
-      completedMilestones: patch.completedMilestones ?? current.completedMilestones
+      completedMilestones: patch.completedMilestones ?? current.completedMilestones,
+      pushPrefs: patch.pushPrefs ?? current.pushPrefs
     };
     await db.settings.put(nextSettings);
     setSettings(nextSettings);
-    if (patch.completedMilestones || patch.dismissedAlerts || patch.alertRules) {
+    if (patch.completedMilestones || patch.dismissedAlerts || patch.alertRules || patch.pushPrefs) {
       await bumpSync('settings', 'default', 'upsert', nextSettings);
     }
   }, [bumpSync]);
@@ -1077,6 +1107,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Merged into ${existing.name}`);
   }, [shopItems, bumpSync, showToast]);
 
+  const updateShopItem = useCallback(async (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits'>>) => {
+    const existing = shopItems.find((s) => s.id === id) ?? (await db.shopItems.get(id));
+    if (!existing) return;
+    const updated: TrackedItem = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+    await db.shopItems.put(updated);
+    setShopItems((prev) => prev.map((s) => (s.id === id ? updated : s)));
+    await bumpSync('shopItems', id, 'upsert', updated);
+    showToast(`Updated ${updated.name}`);
+  }, [shopItems, bumpSync, showToast]);
+
   const deleteShopItem = useCallback(async (id: string) => {
     await db.shopItems.delete(id);
     setShopItems((prev) => prev.filter((s) => s.id !== id));
@@ -1214,6 +1254,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteFood,
         toggleVaccine,
         addShopItem,
+        updateShopItem,
         restockShopItem,
         updateShopItemPrice,
         addStoreListing,

@@ -35,18 +35,25 @@ export async function clearActiveTimerNotification(tag: 'lc-active-sleep' | 'lc-
   }
 }
 
-export function notifySleepStarted(childName: string, startUtc: string) {
+function formatElapsedHm(elapsedSeconds: number): string {
+  const totalMins = Math.max(0, Math.floor(elapsedSeconds / 60));
+  const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+  const mm = String(totalMins % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function notifySleepStarted(_childName: string, startUtc: string, elapsedSeconds = 0) {
   void showActiveTimerNotification({
     tag: 'lc-active-sleep',
     title: `Sleeping since ${formatLocalTime(startUtc)}`,
-    body: `${childName} · Tap to open LittleCharlie`
+    body: formatElapsedHm(elapsedSeconds)
   });
 }
 
-export function notifyNursingStarted(childName: string, side: 'L' | 'R', startUtc: string) {
+export function notifyNursingStarted(_childName: string, side: 'L' | 'R', startUtc: string, elapsedSeconds = 0) {
   void showActiveTimerNotification({
     tag: 'lc-active-feed',
     title: `Nursing (${side === 'L' ? 'Left' : 'Right'}) since ${formatLocalTime(startUtc)}`,
-    body: `${childName} · Tap to open LittleCharlie`
+    body: formatElapsedHm(elapsedSeconds)
   });
 }

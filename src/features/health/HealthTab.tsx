@@ -358,7 +358,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                       <div className="min-w-0">
                         <div className="font-semibold text-[14px] truncate">{ep.title}</div>
                         <div className="tabular" style={{ color: 'var(--muted)' }}>
-                          {getLocalDateKey(ep.startedAtUtc)}{peak ? ` · Peak ${peak.toFixed(1)}°C` : ''}
+                          {getLocalDateKey(ep.startedAtUtc)} · {formatLocalTime(ep.startedAtUtc)}{peak ? ` · Peak ${peak.toFixed(1)}°C` : ''}
                         </div>
                       </div>
                       <span
@@ -515,8 +515,8 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
             <div className="surface-card rounded-2xl p-3.5 space-y-3">
               <div className="min-w-0">
                 <div className="font-semibold text-[16px]">{selectedEpisode.title}</div>
-                <div style={{ color: 'var(--muted)' }}>
-                  Started {getLocalDateKey(selectedEpisode.startedAtUtc)} {selectedEpisode.notes ? `· ${selectedEpisode.notes}` : ''}
+                <div className="tabular" style={{ color: 'var(--muted)' }}>
+                  Started {getLocalDateKey(selectedEpisode.startedAtUtc)} · {formatLocalTime(selectedEpisode.startedAtUtc)}{selectedEpisode.notes ? ` · ${selectedEpisode.notes}` : ''}
                 </div>
               </div>
 

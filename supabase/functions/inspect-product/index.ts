@@ -34,31 +34,40 @@ Deno.serve(async (req: Request) => {
       return Response.json({ blocked: true, reason: 'Domain not on AU retailer allowlist' });
     }
 
+    const corsHeaders = { 'Access-Control-Allow-Origin': '*' };
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const timer = setTimeout(() => ctrl.abort(), 6000);
     const resp = await fetch(parsed.toString(), {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LittleCharlieBot/1.0)' }
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-AU,en;q=0.9'
+      }
     });
     clearTimeout(timer);
 
     if (!resp.ok) {
-      return Response.json({ blocked: true, status: resp.status });
+      return Response.json({ blocked: true, status: resp.status }, { headers: corsHeaders });
     }
 
     const text = (await resp.text()).slice(0, 512 * 1024);
     const ogTitle = text.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1];
     const ogImage = text.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1];
-    const ldPrice = text.match(/"price"\s*:\s*"?(\d{1,4}(?:\.\d{2})?)"?/)?.[1];
+    const metaPrice =
+      text.match(/<meta[^>]+property=["'](?:product|og):price:amount["'][^>]+content=["'](\d{1,4}(?:\.\d{1,2})?)["']/i)?.[1] ??
+      text.match(/itemprop=["']price["'][^>]+content=["'](\d{1,4}(?:\.\d{1,2})?)["']/i)?.[1] ??
+      text.match(/"price"\s*:\s*"?(\d{1,4}(?:\.\d{1,2})?)"?/)?.[1] ??
+      text.match(/\$\s?(\d{1,4}\.\d{2})/)?.[1];
 
     return Response.json(
       {
         blocked: false,
         title: ogTitle ?? null,
         imageUrl: ogImage ?? null,
-        priceAud: ldPrice ? Number(ldPrice) : null
+        priceAud: metaPrice ? Number(metaPrice) : null
       },
-      { headers: { 'Access-Control-Allow-Origin': '*' } }
+      { headers: corsHeaders }
     );
   } catch (err) {
     return Response.json({ blocked: true, reason: String(err) }, { headers: { 'Access-Control-Allow-Origin': '*' } });
