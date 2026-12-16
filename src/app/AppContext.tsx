@@ -236,6 +236,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setRoutineLogs(rl);
       setFoods(fo);
       setVaccines(vc);
+    } else {
+      setSleeps([]);
+      setFeeds([]);
+      setPumpings([]);
+      setNappies([]);
+      setGrowths([]);
+      setSicknesses([]);
+      setTemperatures([]);
+      setRoutines([]);
+      setRoutineLogs([]);
+      setFoods([]);
+      setVaccines([]);
     }
   }, []);
 
