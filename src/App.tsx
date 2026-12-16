@@ -135,7 +135,7 @@ function FirstRunSetup() {
 }
 
 function AppShell() {
-  const { ready, activeChild, childrenList, setActiveChildId, cloudAuth, pendingSyncCount, toast, dismissToast, triggerSync, showToast } = useApp();
+  const { ready, activeChild, childrenList, cloudAuth, pendingSyncCount, toast, dismissToast, triggerSync, showToast } = useApp();
   const [tab, setTab] = useState<TabId>('home');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [healthSub, setHealthSub] = useState<HealthSubTab>('qa');
@@ -250,7 +250,9 @@ function AppShell() {
   const showPendingSync = cloudAuth.signedIn && pendingSyncCount > 0;
 
   return (
-    <div className="h-[100dvh] flex flex-col max-w-[480px] mx-auto relative overflow-hidden">
+    // fixed inset-0 instead of 100dvh: iOS standalone PWAs (black-translucent status bar) report a
+    // shorter dvh than the physical screen, which left a blank band under the bottom nav.
+    <div className="fixed inset-0 flex flex-col max-w-[480px] mx-auto overflow-hidden">
       {/* Fixed Top Bar */}
       <header
         className="shrink-0 z-20 px-4 pb-2.5 flex items-center justify-between border-b"
@@ -260,18 +262,7 @@ function AppShell() {
           paddingTop: 'max(0.75rem, env(safe-area-inset-top))'
         }}
       >
-        <button
-          type="button"
-          disabled={childrenList.length < 2}
-          onClick={() => {
-            if (childrenList.length < 2 || !activeChild) return;
-            const idx = childrenList.findIndex((c) => c.id === activeChild.id);
-            const next = childrenList[(idx + 1) % childrenList.length];
-            if (next) void setActiveChildId(next.id);
-          }}
-          className={`${childrenList.length > 1 ? 'btn-press cursor-pointer' : 'cursor-default'} flex items-center gap-2 min-w-0 px-1 py-1 rounded-full min-h-[44px]`}
-          title={childrenList.length > 1 ? 'Tap to switch child' : undefined}
-        >
+        <div className="flex items-center gap-2 min-w-0 px-1 py-1 min-h-[44px]">
           <span
             className="w-8 h-8 rounded-full flex items-center justify-center text-[14px] font-bold shrink-0"
             style={{ backgroundColor: 'var(--tile-sleep-bg)', color: 'var(--tile-sleep-fg)' }}
@@ -280,10 +271,10 @@ function AppShell() {
           </span>
           <div className="min-w-0 text-left">
             <div className="text-[15px] font-bold truncate">
-              {activeChild?.name ?? 'Charlie'} · {age?.label ?? ''}{childrenList.length > 1 ? ' ▾' : ''}
+              {activeChild?.name ?? 'Charlie'} · {age?.label ?? ''}
             </div>
           </div>
-        </button>
+        </div>
 
         <div className="flex items-center gap-1.5">
           {showPendingSync && (
@@ -389,7 +380,7 @@ function AppShell() {
           backgroundColor: 'var(--nav-bg)',
           borderColor: 'var(--border)',
           backdropFilter: 'blur(12px)',
-          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))'
+          paddingBottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) - 0.75rem))'
         }}
       >
         {navItems.map((item) => {

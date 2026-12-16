@@ -148,6 +148,21 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
   return applied;
 }
 
+export async function wipeHouseholdCloud(householdId: string): Promise<{ ok: boolean; error?: string }> {
+  // Marks every cloud record deleted (rather than removing rows) so the partner phone
+  // applies the deletes through Realtime or its next pull instead of keeping stale copies.
+  const client = await getSupabaseClient();
+  if (!client) return { ok: true };
+  const { data: sess } = await client.auth.getSession();
+  if (!sess.session) return { ok: true };
+  const { error } = await client
+    .from('sync_records')
+    .update({ deleted: true, updated_at: new Date().toISOString() })
+    .eq('household_id', householdId)
+    .eq('deleted', false);
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
 export async function subscribeToHouseholdRealtime(householdId: string, onRemoteUpdate: () => void): Promise<() => void> {
   const client = await getSupabaseClient();
   if (!client) return () => {};

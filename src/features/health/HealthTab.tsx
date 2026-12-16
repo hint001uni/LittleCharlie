@@ -20,7 +20,7 @@ import { searchHealthArticles } from '@/domain/healthSearch';
 import { compressImageToBlob } from '@/domain/photoCompression';
 import { getAgeBaseline } from '@/domain/predictions';
 import { formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
-import { getScheduleForState } from '@/domain/vaccines';
+import { getScheduleForState, getVaccineDueDate } from '@/domain/vaccines';
 import type { SicknessPhoto } from '@/types/models';
 
 export type HealthSubTab = 'sickness' | 'qa' | 'sleepwear' | 'vaccines' | 'insights';
@@ -398,6 +398,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
             {schedule.map((item) => {
               const rec = vaccines.find((v) => v.scheduleKey === item.key && v.completedDate);
               const dueSoon = !rec && age.actualMonths >= item.dueMonths - 0.75 && age.actualMonths <= item.dueMonths + 1;
+              const dueDateLabel = getVaccineDueDate(activeChild.dob, item.dueMonths);
               return (
                 <button
                   key={item.key}
@@ -406,8 +407,13 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                   className="btn-press w-full text-left surface-subtle rounded-xl p-3 flex items-start justify-between gap-2 min-h-[52px]"
                 >
                   <div className="min-w-0 space-y-0.5">
-                    <div className="font-semibold flex items-center gap-1.5">
+                    <div className="font-semibold flex flex-wrap items-center gap-1.5">
                       <span>{item.ageLabel}</span>
+                      {dueDateLabel && (
+                        <span className="text-[12px] font-medium tabular" style={{ color: 'var(--sleep)' }}>
+                          · Due {dueDateLabel}
+                        </span>
+                      )}
                       {dueSoon && <span style={{ color: 'var(--warn)' }}>· Due soon</span>}
                     </div>
                     <div style={{ color: 'var(--muted)' }}>{item.vaccines}</div>

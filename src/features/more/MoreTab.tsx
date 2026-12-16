@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Bell, Download, Moon, Pencil, Plus, RotateCcw, Sun, Users } from 'lucide-react';
+import { ArrowLeft, Bell, Download, Moon, Pencil, RotateCcw, Sun, Users } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
 import {
@@ -15,15 +15,11 @@ import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/t
 export function MoreTab() {
   const {
     activeChild,
-    childrenList,
     settings,
     storageQuota,
     cloudAuth,
     refreshStorageQuota,
-    setActiveChildId,
-    addChild,
     updateChild,
-    deleteChild,
     setTheme,
     updateSettings,
     unlockFamilySync,
@@ -31,6 +27,7 @@ export function MoreTab() {
     exportBackup,
     importBackup,
     resetDemoData,
+    triggerSync,
     showToast
   } = useApp();
 
@@ -60,37 +57,22 @@ export function MoreTab() {
     }
   }
 
-  const [childPageMode, setChildPageMode] = useState<'add' | 'edit' | null>(null);
-  const [editingChildId, setEditingChildId] = useState<string | null>(null);
+  const [editChildOpen, setEditChildOpen] = useState(false);
   const [childName, setChildName] = useState('');
   const [childDob, setChildDob] = useState('');
   const [childDue, setChildDue] = useState('');
   const [childSex, setChildSex] = useState<Sex>('female');
   const [childState, setChildState] = useState<AuState>('SA');
 
-  useBackClose(childPageMode !== null, () => {
-    setChildPageMode(null);
-    setEditingChildId(null);
-  });
-
-  function openAddChildPage() {
-    setEditingChildId(null);
-    setChildName('');
-    setChildDob('');
-    setChildDue('');
-    setChildSex('female');
-    setChildState('SA');
-    setChildPageMode('add');
-  }
+  useBackClose(editChildOpen, () => setEditChildOpen(false));
 
   function openEditChildPage(c: ChildProfile) {
-    setEditingChildId(c.id);
     setChildName(c.name);
     setChildDob(c.dob);
     setChildDue(c.dueDate ?? '');
     setChildSex(c.sex);
     setChildState(c.auState);
-    setChildPageMode('edit');
+    setEditChildOpen(true);
   }
 
   async function handleDownloadBackup() {
@@ -132,68 +114,36 @@ export function MoreTab() {
         </div>
       </section>
 
-      {/* Child Profiles */}
-      <section className="surface-card rounded-2xl p-3.5 space-y-2.5">
-        <h2 className="text-[14px] font-semibold">Child Profiles</h2>
-        <div className="space-y-1.5">
-          {childrenList.map((c) => (
-            <div key={c.id} className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setActiveChildId(c.id)}
-                className="btn-press flex-1 text-left px-3.5 py-2 rounded-xl font-medium min-h-[44px] truncate"
-                style={
-                  activeChild?.id === c.id
-                    ? { backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)', border: '1px solid var(--sleep)' }
-                    : { backgroundColor: 'var(--card-2)' }
-                }
-              >
-                {c.name} ({c.auState})
-              </button>
-              <button
-                type="button"
-                onClick={() => openEditChildPage(c)}
-                aria-label={`Edit ${c.name}`}
-                className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[44px] flex items-center gap-1 shrink-0"
-              >
-                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Edit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`Delete ${c.name} and all their logged data?`)) {
-                    void deleteChild(c.id);
-                  }
-                }}
-                className="btn-press px-3 py-2 rounded-xl surface-subtle font-medium min-h-[44px] shrink-0"
-                style={{ color: 'var(--alert)' }}
-              >
-                Del
-              </button>
+      {/* Single Child Profile */}
+      {activeChild && (
+        <section className="surface-card rounded-2xl p-3.5 space-y-2.5">
+          <h2 className="text-[14px] font-semibold">Child Profile</h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-semibold text-[14px] truncate">{activeChild.name} ({activeChild.auState})</div>
+              <div className="tabular" style={{ color: 'var(--muted)' }}>DOB: {activeChild.dob}</div>
             </div>
-          ))}
-        </div>
+            <button
+              type="button"
+              onClick={() => openEditChildPage(activeChild)}
+              aria-label={`Edit ${activeChild.name}`}
+              className="btn-press px-3.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px] flex items-center gap-1.5 shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Edit</span>
+            </button>
+          </div>
+        </section>
+      )}
 
-        <button
-          type="button"
-          onClick={openAddChildPage}
-          className="btn-press w-full py-2.5 rounded-xl font-semibold min-h-[44px] flex items-center justify-center gap-1.5"
-          style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          Add Child Profile
-        </button>
-      </section>
-
-      {/* Full-Screen Add / Edit Child Profile Page */}
-      {childPageMode && (
+      {/* Full-Screen Edit Child Profile Page */}
+      {editChildOpen && activeChild && (
         <div
           className="fixed inset-0 z-50 flex flex-col max-w-[480px] mx-auto"
           style={{ backgroundColor: 'var(--bg)' }}
           role="dialog"
           aria-modal="true"
-          aria-label={childPageMode === 'edit' ? 'Edit Child Profile' : 'Add Child Profile'}
+          aria-label="Edit Child Profile"
         >
           <header
             className="shrink-0 px-4 pb-2.5 flex items-center justify-between gap-2 border-b"
@@ -201,19 +151,14 @@ export function MoreTab() {
           >
             <button
               type="button"
-              onClick={() => {
-                setChildPageMode(null);
-                setEditingChildId(null);
-              }}
+              onClick={() => setEditChildOpen(false)}
               aria-label="Back to settings"
               className="btn-press flex items-center gap-1.5 px-2 py-1.5 rounded-xl min-h-[44px] font-semibold"
             >
               <ArrowLeft className="w-5 h-5" aria-hidden="true" />
               <span>Back</span>
             </button>
-            <h2 className="text-[16px] font-semibold">
-              {childPageMode === 'edit' ? 'Edit Child Profile' : 'Add Child Profile'}
-            </h2>
+            <h2 className="text-[16px] font-semibold">Edit Child Profile</h2>
             <div className="w-14" aria-hidden="true" />
           </header>
 
@@ -221,25 +166,14 @@ export function MoreTab() {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!childName.trim() || !childDob) return;
-              if (childPageMode === 'edit' && editingChildId) {
-                await updateChild(editingChildId, {
-                  name: childName.trim(),
-                  dob: childDob,
-                  dueDate: childDue || undefined,
-                  sex: childSex,
-                  auState: childState
-                });
-              } else {
-                await addChild({
-                  name: childName.trim(),
-                  dob: childDob,
-                  dueDate: childDue || undefined,
-                  sex: childSex,
-                  auState: childState
-                });
-              }
-              setChildPageMode(null);
-              setEditingChildId(null);
+              await updateChild(activeChild.id, {
+                name: childName.trim(),
+                dob: childDob,
+                dueDate: childDue || undefined,
+                sex: childSex,
+                auState: childState
+              });
+              setEditChildOpen(false);
             }}
             className="flex-1 overflow-y-auto px-4 py-4 pb-10 space-y-3"
           >
@@ -297,7 +231,7 @@ export function MoreTab() {
                 className="btn-press w-full py-3 rounded-full font-bold text-[15px] min-h-[48px]"
                 style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
               >
-                {childPageMode === 'edit' ? 'Save Changes' : 'Add Child Profile'}
+                Save Changes
               </button>
             </div>
           </form>
@@ -311,13 +245,26 @@ export function MoreTab() {
         </h2>
         {cloudAuth.signedIn ? (
           <div className="flex items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <div className="font-medium" style={{ color: 'var(--nappy)' }}>Connected · Live Realtime Sync</div>
-              <div style={{ color: 'var(--muted)' }}>{cloudAuth.email}</div>
+              <div className="truncate" style={{ color: 'var(--muted)' }}>
+                {cloudAuth.email}
+                {cloudAuth.lastSyncUtc ? ` · Synced ${new Date(cloudAuth.lastSyncUtc).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}
+              </div>
             </div>
-            <button type="button" onClick={lockFamilySync} className="btn-press px-3 py-2 rounded-xl surface-subtle min-h-[44px]">
-              Lock
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void triggerSync()}
+                className="btn-press px-3 py-2 rounded-xl font-semibold min-h-[44px]"
+                style={{ backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }}
+              >
+                Sync Now
+              </button>
+              <button type="button" onClick={lockFamilySync} className="btn-press px-3 py-2 rounded-xl surface-subtle min-h-[44px]">
+                Lock
+              </button>
+            </div>
           </div>
         ) : (
           <form

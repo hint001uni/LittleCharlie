@@ -8,7 +8,8 @@ import {
   pullFromSupabase,
   signInWithFamilyPassphrase,
   signOutFamily,
-  subscribeToHouseholdRealtime
+  subscribeToHouseholdRealtime,
+  wipeHouseholdCloud
 } from '@/db/sync';
 import { getChildAgeInfo, getLocalDateKey } from '@/domain/time';
 import { predictSchedule } from '@/domain/predictions';
@@ -65,7 +66,7 @@ interface AppContextValue {
   vaccines: VaccineRecord[];
   pendingSyncCount: number;
   storageQuota: { usedMb: number; quotaMb: number; pct: number } | null;
-  cloudAuth: { configured: boolean; signedIn: boolean; email?: string };
+  cloudAuth: { configured: boolean; signedIn: boolean; email?: string; lastSyncUtc?: string };
   refreshStorageQuota: () => Promise<void>;
   loadEpisodePhotos: (episodeId: string) => Promise<SicknessPhoto[]>;
   unlockFamilySync: (passphrase: string, email?: string) => Promise<{ ok: boolean; error?: string }>;
@@ -173,7 +174,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [vaccines, setVaccines] = useState<VaccineRecord[]>([]);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [storageQuota, setStorageQuota] = useState<{ usedMb: number; quotaMb: number; pct: number } | null>(null);
-  const [cloudAuth, setCloudAuth] = useState<{ configured: boolean; signedIn: boolean; email?: string }>({ configured: false, signedIn: false });
+  const [cloudAuth, setCloudAuth] = useState<{ configured: boolean; signedIn: boolean; email?: string; lastSyncUtc?: string }>({ configured: false, signedIn: false });
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const showToast = useCallback((message: string, onUndo?: () => Promise<void>) => {
@@ -208,7 +209,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setShopItems(items);
     setExpenses(exps);
     setPendingSyncCount(auth.signedIn ? pending : 0);
-    setCloudAuth(auth);
+    setCloudAuth((prev) => ({ ...auth, lastSyncUtc: prev.lastSyncUtc }));
 
     if (activeId) {
       const [sl, fd, pm, np, gr, sk, tp, rt, rl, fo, vc] = await Promise.all([
@@ -260,24 +261,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!cloudAuth.signedIn) return;
     let cleanup: (() => void) | undefined;
     let cancelled = false;
+    let reloadTimer: number | undefined;
+
+    // Debounced so a burst of Realtime rows (e.g. partner reset) triggers one reload, not hundreds
+    const scheduleReload = () => {
+      if (reloadTimer) window.clearTimeout(reloadTimer);
+      reloadTimer = window.setTimeout(() => void reloadAll(), 300);
+    };
 
     const syncNow = async () => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       const res = await flushSyncQueue(settings.householdId);
       setPendingSyncCount(res.remaining);
       const pulled = await pullFromSupabase(settings.householdId);
+      if (res.mode === 'supabase') {
+        setCloudAuth((prev) => ({ ...prev, lastSyncUtc: new Date().toISOString() }));
+      }
       if (pulled > 0 || res.flushed > 0) {
-        await reloadAll();
+        scheduleReload();
       }
     };
 
     void syncNow();
-    void subscribeToHouseholdRealtime(settings.householdId, () => {
-      void reloadAll();
-    }).then((fn) => {
+    void subscribeToHouseholdRealtime(settings.householdId, scheduleReload).then((fn) => {
       if (cancelled) fn();
       else cleanup = fn;
     });
+
+    // Fallback poll: Realtime sockets are suspended when iOS/Android background the PWA,
+    // so pull every 30s while visible to guarantee both phones converge.
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void syncNow();
+    }, 30000);
 
     const onOnline = () => void syncNow();
     const onVisibility = () => {
@@ -288,6 +303,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
       cleanup?.();
+      window.clearInterval(poll);
+      if (reloadTimer) window.clearTimeout(reloadTimer);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -336,12 +353,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addChild = useCallback(async (child: Omit<ChildProfile, 'id' | 'householdId' | 'updatedAt'>) => {
     const now = new Date().toISOString();
-    const record: ChildProfile = { ...child, id: uid('child'), householdId: settings.householdId, updatedAt: now };
+    // Single-profile mode: use one deterministic ID so two phones never accumulate duplicate profiles
+    const record: ChildProfile = { ...child, id: 'child-primary', householdId: settings.householdId, updatedAt: now };
+    const existing = await db.children.toArray();
+    for (const old of existing) {
+      if (old.id !== record.id) {
+        await db.children.delete(old.id);
+        await bumpSync('children', old.id, 'delete');
+      }
+    }
     await db.children.put(record);
     await bumpSync('children', record.id, 'upsert', record);
     await updateSettings({ activeChildId: record.id });
     await reloadAll();
-    showToast(`Added ${record.name}`);
+    showToast(`Saved ${record.name}`);
   }, [settings.householdId, bumpSync, updateSettings, reloadAll, showToast]);
 
   const updateChild = useCallback(async (id: string, patch: Partial<Omit<ChildProfile, 'id' | 'householdId' | 'updatedAt'>>) => {
@@ -1058,14 +1083,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [activeChild, bumpSync, showToast]);
 
   const resetDemoData = useCallback(async () => {
+    // Wipe the shared cloud copy first; otherwise the next pull (e.g. on app resume)
+    // restores the old child profiles and the two phones drift apart.
+    if (cloudAuth.signedIn) {
+      const wiped = await wipeHouseholdCloud(settings.householdId);
+      if (!wiped.ok) {
+        showToast(`Could not clear cloud data: ${wiped.error ?? 'unknown error'}. Nothing was deleted.`);
+        return;
+      }
+    }
     await db.transaction('rw', db.tables, async () => {
       for (const table of db.tables) {
         await table.clear();
       }
     });
     await reloadAll();
-    showToast('All data cleared');
-  }, [reloadAll, showToast]);
+    showToast(cloudAuth.signedIn ? 'All data cleared on both phones' : 'All data cleared');
+  }, [cloudAuth.signedIn, settings.householdId, reloadAll, showToast]);
 
   const unlockFamilySync = useCallback(async (passphrase: string, email?: string) => {
     const res = await signInWithFamilyPassphrase(passphrase, email);
@@ -1087,6 +1121,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const triggerSync = useCallback(async () => {
     const res = await flushSyncQueue(settings.householdId);
     const pulled = res.mode === 'supabase' ? await pullFromSupabase(settings.householdId) : 0;
+    if (res.mode === 'supabase') setCloudAuth((prev) => ({ ...prev, lastSyncUtc: new Date().toISOString() }));
     await reloadAll();
     if (res.mode === 'local') {
       showToast('Cloud sync is locked (open Settings to unlock)');

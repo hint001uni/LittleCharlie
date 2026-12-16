@@ -10,9 +10,9 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'iphone-16',
+      name: 'iphone-15-pro-max',
       use: {
-        viewport: { width: 393, height: 852 },
+        viewport: { width: 430, height: 932 },
         hasTouch: true,
         isMobile: true
       }
