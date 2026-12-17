@@ -20,7 +20,7 @@ interface SleepModalProps {
 }
 
 export function SleepModal({ open, editing, onClose }: SleepModalProps) {
-  const { activeChild, sleeps, startSleep, pauseSleep, resumeSleep, discardSleep, saveSleep, updateSleep, deleteSleep } = useApp();
+  const { activeChild, sleeps, startSleep, pauseSleep, resumeSleep, discardSleep, saveSleep, updateSleep, deleteSleep, showToast } = useApp();
 
   const activeSleep = editing ?? sleeps.find((s) => !s.endUtc) ?? null;
   const isEditingCompleted = Boolean(editing?.endUtc);
@@ -150,7 +150,12 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       onClose();
       return;
     }
-    // Manual sleep entry without starting live timer
+    // Do not start a timer when pressing Save if timer was never started and no manual times were entered
+    if (!startEdited && !endEdited) {
+      showToast('Timer not started, nothing to log');
+      return;
+    }
+    // Manual sleep entry when user explicitly edited Start/End times
     const created = await startSleep(kind, parsedStart);
     if (created) {
       await saveSleep(created.id, {

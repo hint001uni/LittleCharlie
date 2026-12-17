@@ -19,11 +19,24 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const inferredTag =
+    payload.tag && payload.tag !== 'lc-push'
+      ? payload.tag
+      : /^Sleeping/i.test(payload.title)
+        ? 'lc-active-sleep'
+        : /^Nursing/i.test(payload.title)
+          ? 'lc-active-feed'
+          : 'lc-push';
+
+  const iconUrl = new URL('icons/icon-192.png', self.registration.scope).href;
+  const badgeUrl = new URL('icons/badge-96.png', self.registration.scope).href;
+
   const options = {
     body: payload.body,
-    tag: payload.tag || 'lc-push',
-    icon: './icons/icon-192.png',
-    badge: './icons/badge-96.png',
+    tag: inferredTag,
+    renotify: false,
+    icon: iconUrl,
+    badge: badgeUrl,
     data: { url: payload.url || './' }
   };
 

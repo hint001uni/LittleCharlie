@@ -58,7 +58,9 @@ Deno.serve(async (req: Request) => {
     const metaPrice =
       text.match(/<meta[^>]+property=["'](?:product|og):price:amount["'][^>]+content=["'](\d{1,4}(?:\.\d{1,2})?)["']/i)?.[1] ??
       text.match(/itemprop=["']price["'][^>]+content=["'](\d{1,4}(?:\.\d{1,2})?)["']/i)?.[1] ??
-      text.match(/"price"\s*:\s*"?(\d{1,4}(?:\.\d{1,2})?)"?/)?.[1] ??
+      text.match(/data-price=["'](\d{1,4}(?:\.\d{1,2})?)["']/i)?.[1] ??
+      text.match(/"(?:salePrice|finalPrice|currentPrice|price)"\s*:\s*"?(\d{1,4}(?:\.\d{1,2})?)"?/)?.[1] ??
+      text.match(/a-offscreen[^>]*>\s*\$\s?(\d{1,4}\.\d{2})/i)?.[1] ??
       text.match(/\$\s?(\d{1,4}\.\d{2})/)?.[1];
 
     return Response.json(

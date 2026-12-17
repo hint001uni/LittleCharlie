@@ -476,11 +476,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSleeps((prev) => [...prev, record]);
     await bumpSync('sleeps', record.id, 'upsert', record);
     if (cloudAuth.signedIn) {
+      const started = formatLocalTime(record.startUtc);
       void sendPartnerTimerPush({
         householdId: settings.householdId,
         id: `sleep-start-${record.id}`,
-        title: `Sleeping since ${formatLocalTime(record.startUtc)}`,
-        body: '00:00'
+        title: `Sleeping 00:00 · since ${started}`,
+        body: `Started ${started} · 00:00 elapsed`
       });
     }
     return record;
@@ -542,14 +543,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (pred.nextNapUtc) {
         const remindAtMs = Date.parse(pred.nextNapUtc) - 15 * 60000;
         if (remindAtMs > Date.now() + 60000) {
+          const napTime = formatLocalTime(pred.nextNapUtc);
           void schedulePushReminder({
             id: `nap-${activeChild.id}`,
             householdId: settings.householdId,
             category: 'nextNap',
             urgent: false,
             dueAtUtc: new Date(remindAtMs).toISOString(),
-            title: `${activeChild.name}'s next nap in 15 mins`,
-            body: 'Sleep window is coming up soon. Tap to open LittleCharlie.'
+            title: `Next nap at ${napTime} (in 15m)`,
+            body: `Predicted sleep window at ${napTime}`
           });
         }
       }
@@ -623,6 +625,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await db.feeds.put(record);
       setFeeds((prev) => [...prev, record]);
       await bumpSync('feeds', record.id, 'upsert', record);
+      if (cloudAuth.signedIn) {
+        const started = formatLocalTime(record.startUtc);
+        void sendPartnerTimerPush({
+          householdId: settings.householdId,
+          id: `feed-start-${record.id}`,
+          title: `Nursing (${side}) 00:00 · since ${started}`,
+          body: `Started ${started} · 00:00 elapsed`
+        });
+      }
       return record;
     }
 

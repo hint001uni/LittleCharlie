@@ -10,13 +10,15 @@ export async function showActiveTimerNotification(params: {
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.ready;
+      const iconUrl = new URL('icons/icon-192.png', reg.scope).href;
+      const badgeUrl = new URL('icons/badge-96.png', reg.scope).href;
       await reg.showNotification(params.title, {
         body: params.body,
         tag: params.tag,
         silent: true,
         requireInteraction: true,
-        icon: `${import.meta.env.BASE_URL}icons/icon-192.png`,
-        badge: `${import.meta.env.BASE_URL}icons/badge-96.png`
+        icon: iconUrl,
+        badge: badgeUrl
       });
     }
   } catch {
@@ -43,17 +45,21 @@ function formatElapsedHm(elapsedSeconds: number): string {
 }
 
 export function notifySleepStarted(_childName: string, startUtc: string, elapsedSeconds = 0) {
+  const started = formatLocalTime(startUtc);
+  const hm = formatElapsedHm(elapsedSeconds);
   void showActiveTimerNotification({
     tag: 'lc-active-sleep',
-    title: `Sleeping since ${formatLocalTime(startUtc)}`,
-    body: formatElapsedHm(elapsedSeconds)
+    title: `Sleeping ${hm} · since ${started}`,
+    body: `Started ${started} · ${hm} elapsed`
   });
 }
 
 export function notifyNursingStarted(_childName: string, side: 'L' | 'R', startUtc: string, elapsedSeconds = 0) {
+  const started = formatLocalTime(startUtc);
+  const hm = formatElapsedHm(elapsedSeconds);
   void showActiveTimerNotification({
     tag: 'lc-active-feed',
-    title: `Nursing (${side === 'L' ? 'Left' : 'Right'}) since ${formatLocalTime(startUtc)}`,
-    body: formatElapsedHm(elapsedSeconds)
+    title: `Nursing (${side}) ${hm} · since ${started}`,
+    body: `Started ${started} · ${hm} elapsed`
   });
 }
