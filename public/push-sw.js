@@ -40,7 +40,12 @@ self.addEventListener('push', (event) => {
     data: { url: payload.url || './' }
   };
 
-  event.waitUntil(self.registration.showNotification(payload.title, options));
+  event.waitUntil(
+    self.registration.getNotifications({ tag: inferredTag }).then((existing) => {
+      for (const n of existing) n.close();
+      return self.registration.showNotification(payload.title, options);
+    })
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

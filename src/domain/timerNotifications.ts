@@ -10,6 +10,8 @@ export async function showActiveTimerNotification(params: {
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.getNotifications({ tag: params.tag });
+      for (const n of existing) n.close();
       const iconUrl = new URL('icons/icon-192.png', reg.scope).href;
       const badgeUrl = new URL('icons/badge-96.png', reg.scope).href;
       await reg.showNotification(params.title, {
