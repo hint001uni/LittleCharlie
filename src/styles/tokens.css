@@ -22,6 +22,7 @@
   --warn-bg: rgba(180, 83, 9, 0.10);
   --shop: #0284C7;
   --shop-bg: rgba(2, 132, 199, 0.11);
+  --shop-btn-fg: #FFFFFF;
   --nav-bg: rgba(235, 245, 252, 0.96);
 
   /* Huckleberry-inspired Home activity tiles (high-contrast calibrated) */
@@ -31,18 +32,18 @@
   --tile-feed-bg: #D95B26;
   --tile-feed-fg: #FFFFFF;
   --tile-feed-sub: #FFEDD5;
-  --tile-solids-bg: #C2386B;
+  --tile-solids-bg: #A82B59;
   --tile-solids-fg: #FFFFFF;
-  --tile-solids-sub: #FCE7F3;
+  --tile-solids-sub: #FFFFFF;
   --tile-nappy-bg: #D4A106;
   --tile-nappy-fg: #1F1900;
   --tile-nappy-sub: #3D3100;
   --tile-pump-bg: #6D5BD0;
   --tile-pump-fg: #FFFFFF;
   --tile-pump-sub: #EDE9FE;
-  --tile-sick-bg: #C83E3B;
+  --tile-sick-bg: #B52B28;
   --tile-sick-fg: #FFFFFF;
-  --tile-sick-sub: #FEE2E2;
+  --tile-sick-sub: #FFFFFF;
   --cta-save-bg: #4D7C0F;
   --cta-save-fg: #FFFFFF;
 
@@ -72,6 +73,7 @@
   --warn-bg: rgba(251, 191, 36, 0.14);
   --shop: #38BDF8;
   --shop-bg: rgba(56, 189, 248, 0.15);
+  --shop-btn-fg: #08151B;
   --nav-bg: rgba(17, 21, 30, 0.96);
 
   /* Huckleberry-inspired Home tiles (night-calibrated for 3 AM feeds) */
@@ -81,18 +83,24 @@
   --tile-feed-bg: #E76E36;
   --tile-feed-fg: #1C0A02;
   --tile-feed-sub: #381506;
-  --tile-solids-bg: #CE4B7E;
+  --tile-solids-bg: #B83668;
   --tile-solids-fg: #FFFFFF;
-  --tile-solids-sub: #FCE7F3;
+  --tile-solids-sub: #FFFFFF;
   --tile-nappy-bg: #E5B928;
   --tile-nappy-fg: #1F1800;
   --tile-nappy-sub: #3E3000;
   --tile-pump-bg: #8B7AE8;
   --tile-pump-fg: #110B29;
   --tile-pump-sub: #22174D;
-  --tile-sick-bg: #D9534F;
+  --tile-sick-bg: #C13935;
   --tile-sick-fg: #FFFFFF;
-  --tile-sick-sub: #FEE2E2;
+  --tile-sick-sub: #FFFFFF;
   --cta-save-bg: #84CC16;
   --cta-save-fg: #0E1A02;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.9;
 }

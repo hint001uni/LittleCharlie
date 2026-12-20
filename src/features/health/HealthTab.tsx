@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   Camera,
@@ -185,7 +186,7 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                   e.currentTarget.blur();
                 }
               }}
-              placeholder="Search fever, sleep, poop, solids, rash, jaundice..."
+              placeholder="Search fever, rash, feeding..."
               aria-label="Search offline Australian health guidance"
               className="w-full pl-10 pr-3 py-2.5 rounded-xl surface-card text-[14px] min-h-[46px] outline-none"
             />
@@ -218,8 +219,9 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                       <li key={i}>{b}</li>
                     ))}
                   </ul>
-                  <div className="rounded-xl p-2.5 leading-relaxed" style={{ backgroundColor: 'var(--alert-bg)', border: '1px solid var(--border)' }}>
-                    {art.whenToSeekHelp}
+                  <div className="rounded-xl p-2.5 leading-relaxed flex items-start gap-2" style={{ backgroundColor: 'var(--alert-bg)', border: '1px solid var(--border)' }}>
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--alert)' }} aria-hidden="true" />
+                    <span>{art.whenToSeekHelp}</span>
                   </div>
                 </article>
               ))

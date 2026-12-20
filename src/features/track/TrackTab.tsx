@@ -280,7 +280,7 @@ export function TrackTab() {
   return (
     <div className="space-y-3.5 text-[13px]">
       {/* Category Filter Strip */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="flex flex-wrap gap-1.5 pb-0.5">
         {([
           { id: 'all', label: 'All' },
           { id: 'sleep', label: 'Sleep' },
@@ -296,7 +296,7 @@ export function TrackTab() {
               setFilter(c.id);
               setSelectedItem(null);
             }}
-            className="btn-press px-3.5 py-2 rounded-full font-semibold shrink-0 min-h-[40px]"
+            className="btn-press px-3 py-2 rounded-full font-semibold shrink-0 min-h-[40px]"
             style={
               filter === c.id
                 ? { backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }

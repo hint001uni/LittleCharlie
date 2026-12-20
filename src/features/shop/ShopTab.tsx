@@ -167,7 +167,7 @@ export function ShopTab() {
           type="button"
           onClick={() => setShowAdd((s) => !s)}
           className="btn-press px-3.5 py-2 rounded-xl font-semibold flex items-center gap-1 min-h-[44px]"
-          style={{ backgroundColor: 'var(--shop)', color: '#111318' }}
+          style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
         >
           <Plus className="w-4 h-4" aria-hidden="true" /> Add Product
         </button>
@@ -282,7 +282,7 @@ export function ShopTab() {
             <button
               type="submit"
               className="btn-press flex-1 py-2.5 rounded-xl font-semibold min-h-[44px]"
-              style={{ backgroundColor: 'var(--shop)', color: '#111318' }}
+              style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
             >
               Save Product
             </button>
@@ -460,7 +460,7 @@ export function ShopTab() {
                     <button
                       type="submit"
                       className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]"
-                      style={{ backgroundColor: 'var(--shop)', color: '#111318' }}
+                      style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
                     >
                       Save Link
                     </button>
@@ -536,7 +536,7 @@ export function ShopTab() {
                     <button
                       type="submit"
                       className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]"
-                      style={{ backgroundColor: 'var(--shop)', color: '#111318' }}
+                      style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
                     >
                       Save
                     </button>
@@ -593,10 +593,10 @@ export function ShopTab() {
                 <button
                   type="button"
                   onClick={() => deleteShopItem(item.id)}
-                  className="btn-press px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]"
-                  style={{ color: 'var(--muted)' }}
+                  className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]"
+                  style={{ color: 'var(--alert)' }}
                 >
-                  Del
+                  Delete
                 </button>
               </div>
             </div>
