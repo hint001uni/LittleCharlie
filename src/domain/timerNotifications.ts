@@ -1,4 +1,12 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { formatLocalTime } from './time';
+
+interface TimerNotificationPluginApi {
+  showTimer(options: { tag: string; title: string; body: string; startMs: number }): Promise<void>;
+  clearTimer(options: { tag: string }): Promise<void>;
+}
+
+const NativeTimerNotification = registerPlugin<TimerNotificationPluginApi>('TimerNotification');
 
 type TimerTag = 'lc-active-sleep' | 'lc-active-feed';
 
@@ -20,12 +28,26 @@ export function showActiveTimerNotification(params: {
   body: string;
   timestampMs?: number;
 }): Promise<void> {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return Promise.resolve();
   const key = `${params.title}|${params.body}`;
   if (lastShownByTag[params.tag] === key) return Promise.resolve();
   lastShownByTag[params.tag] = key;
 
   return enqueueForTag(params.tag, async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await NativeTimerNotification.showTimer({
+          tag: params.tag,
+          title: params.title,
+          body: params.body,
+          startMs: params.timestampMs && Number.isFinite(params.timestampMs) ? params.timestampMs : Date.now()
+        });
+      } catch {
+        // Ignore native notification errors
+      }
+      return;
+    }
+
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     try {
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.ready;
@@ -50,8 +72,16 @@ export function showActiveTimerNotification(params: {
 
 export function clearActiveTimerNotification(tag: TimerTag): Promise<void> {
   delete lastShownByTag[tag];
-  if (!('serviceWorker' in navigator)) return Promise.resolve();
   return enqueueForTag(tag, async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await NativeTimerNotification.clearTimer({ tag });
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    if (!('serviceWorker' in navigator)) return;
     try {
       const reg = await navigator.serviceWorker.ready;
       const list = await reg.getNotifications({ tag });

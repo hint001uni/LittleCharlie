@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">LittleCharlie</string>
+    <string name="title_activity_main">LittleCharlie</string>
+    <string name="package_name">au.littlecharlie.app</string>
+    <string name="custom_url_scheme">au.littlecharlie.app</string>
+</resources>

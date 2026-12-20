@@ -1,0 +1,109 @@
+package au.littlecharlie.app;
+
+import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "TimerNotification")
+public class TimerNotificationPlugin extends Plugin {
+    private static final String CHANNEL_ID = "lc_active_timers";
+    private static final int SLEEP_NOTIF_ID = 1001;
+    private static final int FEED_NOTIF_ID = 1002;
+    private static final int REQ_POST_NOTIF = 4001;
+
+    private int notificationIdForTag(String tag) {
+        return "lc-active-feed".equals(tag) ? FEED_NOTIF_ID : SLEEP_NOTIF_ID;
+    }
+
+    private void ensureChannel(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                "Active Timers",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            channel.setDescription("Live ticking Sleep and Nursing timers");
+            channel.setShowBadge(false);
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    @PluginMethod
+    public void showTimer(PluginCall call) {
+        String tag = call.getString("tag", "lc-active-sleep");
+        String title = call.getString("title", "Timer running");
+        String body = call.getString("body", "Active timer");
+        Long startMsObj = call.getLong("startMs");
+        long startMs = startMsObj != null ? startMsObj : System.currentTimeMillis();
+
+        Context ctx = getContext();
+        ensureChannel(ctx);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+                if (getActivity() != null) {
+                    ActivityCompat.requestPermissions(
+                        getActivity(),
+                        new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                        REQ_POST_NOTIF
+                    );
+                }
+                call.resolve();
+                return;
+            }
+        }
+
+        Intent launchIntent = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (launchIntent != null) {
+            launchIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        }
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent contentIntent = launchIntent != null
+            ? PendingIntent.getActivity(ctx, notificationIdForTag(tag), launchIntent, piFlags)
+            : null;
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setWhen(startMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS);
+
+        if (contentIntent != null) {
+            builder.setContentIntent(contentIntent);
+        }
+
+        NotificationManagerCompat.from(ctx).notify(notificationIdForTag(tag), builder.build());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearTimer(PluginCall call) {
+        String tag = call.getString("tag", "lc-active-sleep");
+        NotificationManagerCompat.from(getContext()).cancel(notificationIdForTag(tag));
+        call.resolve();
+    }
+}
