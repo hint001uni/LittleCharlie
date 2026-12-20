@@ -8,10 +8,14 @@ test.describe('Shop, Sync/Reset, and GUI verification', () => {
     await page.getByRole('button', { name: 'Shop', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Stocktake/i })).toBeVisible();
 
-    // 1. Add Product with 2 direct links
+    // 1. Add Product: enter URL first -> blur auto-fills Product Name + Store label offline
     await page.getByRole('button', { name: /Add Product/i }).click();
-    await page.getByPlaceholder('Product name (e.g. Huggies Size 3 108pk)').fill('Huggies Ultra Dry Nappies');
-    await page.getByPlaceholder('Direct URL #1 (paste link)').fill('https://www.chemistwarehouse.com.au/buy/12345/huggies-ultra-dry-nappies?utm_source=test');
+    const firstUrlInput = page.getByPlaceholder('Direct URL #1 (paste link)');
+    await firstUrlInput.fill('https://www.chemistwarehouse.com.au/buy/12345/huggies-ultra-dry-nappies?utm_source=test');
+    await firstUrlInput.blur();
+    await expect(page.getByPlaceholder('Product name (e.g. Huggies Size 3 108pk)')).toHaveValue('Huggies Ultra Dry Nappies');
+    await expect(firstUrlInput).toHaveValue('https://www.chemistwarehouse.com.au/buy/12345/huggies-ultra-dry-nappies');
+
     await page.getByRole('button', { name: /\+ Add another link/i }).click();
     await page.getByPlaceholder('Direct URL #2 (paste link)').fill('https://www.woolworths.com.au/shop/productdetails/99999/huggies-ultra-dry-nappies');
     await page.getByRole('button', { name: 'Save Product', exact: true }).click();

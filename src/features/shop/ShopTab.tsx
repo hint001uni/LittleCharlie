@@ -246,11 +246,26 @@ export function ShopTab() {
                       const pasted = e.clipboardData.getData('text').trim();
                       if (/^https?:\/\//i.test(pasted)) {
                         e.preventDefault();
-                        const cleaned = cleanProductUrl(pasted);
+                        const parsed = parseProductFromUrl(pasted);
                         updateDraftLink(dl.id, {
-                          url: cleaned,
-                          label: dl.label.trim() ? dl.label : labelFromUrl(cleaned)
+                          url: parsed.cleanUrl,
+                          label: dl.label.trim() ? dl.label : labelFromUrl(parsed.cleanUrl)
                         });
+                        if (!name.trim() && parsed.guessedName) {
+                          setName(parsed.guessedName);
+                        }
+                      }
+                    }}
+                    onBlur={() => {
+                      if (/^https?:\/\//i.test(dl.url.trim())) {
+                        const parsed = parseProductFromUrl(dl.url.trim());
+                        updateDraftLink(dl.id, {
+                          url: parsed.cleanUrl,
+                          label: dl.label.trim() ? dl.label : labelFromUrl(parsed.cleanUrl)
+                        });
+                        if (!name.trim() && parsed.guessedName) {
+                          setName(parsed.guessedName);
+                        }
                       }
                     }}
                     placeholder={`Direct URL #${idx + 1} (paste link)`}
