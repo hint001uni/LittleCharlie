@@ -12,6 +12,9 @@ on:
       - 'package.json'
       - '.github/workflows/build-android-apk.yml'
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -61,16 +64,45 @@ jobs:
               f.write(data)
           EOF
 
-      - name: Build Debug APK
+      - name: Decode Android Release Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          python3 - <<'EOF'
+          import base64, os, sys
+          raw = os.environ.get("ANDROID_KEYSTORE_BASE64", "").strip()
+          if not raw:
+              sys.exit("ANDROID_KEYSTORE_BASE64 secret is missing")
+          data = base64.b64decode("".join(raw.split()))
+          with open("android/app/release.jks", "wb") as f:
+              f.write(data)
+          EOF
+
+      - name: Build Signed Release APK
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LittleCharlie.apk
 
       - name: Upload LittleCharlie APK
         uses: actions/upload-artifact@v4
         with:
           name: LittleCharlie-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/LittleCharlie.apk
           retention-days: 30
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: LittleCharlie Android (Latest)
+          body: Signed release APK built from commit ${{ github.sha }}
+          files: android/app/build/outputs/apk/release/LittleCharlie.apk
+          make_latest: true
