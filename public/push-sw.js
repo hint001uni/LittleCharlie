@@ -1,5 +1,7 @@
 /* LittleCharlie background Web Push handler (imported by Workbox SW) */
 
+let pushQueue = Promise.resolve();
+
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'LittleCharlie',
@@ -37,12 +39,16 @@ self.addEventListener('push', (event) => {
     data: { url: payload.url || './' }
   };
 
-  event.waitUntil(
-    self.registration.getNotifications({ tag: inferredTag }).then((existing) => {
-      for (const n of existing) n.close();
-      return self.registration.showNotification(payload.title, options);
-    })
-  );
+  const task = pushQueue.then(async () => {
+    const existing = await self.registration.getNotifications({ tag: inferredTag });
+    if (existing.some((n) => n.title === payload.title && n.body === payload.body)) {
+      return;
+    }
+    for (const n of existing) n.close();
+    await self.registration.showNotification(payload.title, options);
+  });
+  pushQueue = task.catch(() => {});
+  event.waitUntil(task);
 });
 
 self.addEventListener('notificationclick', (event) => {

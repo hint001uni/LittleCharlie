@@ -284,6 +284,15 @@ Deno.serve(async (req) => {
 
   let dispatched = 0;
   for (const rem of (reminders ?? []) as ReminderRow[]) {
+    // Atomically claim this reminder before sending so concurrent cron/immediate invokes cannot double-send
+    const { data: claimed } = await admin
+      .from('push_reminders')
+      .update({ sent_at: nowIso })
+      .eq('id', rem.id)
+      .is('sent_at', null)
+      .select('id');
+    if (!claimed || claimed.length === 0) continue;
+
     const { data: subs } = await admin
       .from('push_subscriptions')
       .select('*')
@@ -323,8 +332,6 @@ Deno.serve(async (req) => {
       });
       if (ok) dispatched++;
     }
-
-    await admin.from('push_reminders').update({ sent_at: nowIso }).eq('id', rem.id);
   }
 
   return new Response(JSON.stringify({ ok: true, dispatched }), {
