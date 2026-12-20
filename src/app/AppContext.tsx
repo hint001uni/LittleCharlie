@@ -338,19 +338,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [cloudAuth.signedIn, settings.householdId, reloadAll]);
 
-  // Keep active Sleep / Nursing notification in sync with current timer state
+  // Keep active Sleep / Nursing notification in sync with current timer state.
+  // On native Android, showTimer is idempotent (updates Chronometer + widget in place).
+  // On iOS/web PWAs, only clear on stop here—showing on every app open/sync duplicates the partner Web Push.
   useEffect(() => {
     const activeSleep = sleeps.find((s) => !s.endUtc && !s.pausedAtUtc);
     const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast' && f.activeSide);
 
     if (activeSleep) {
-      notifySleepStarted('', activeSleep.startUtc);
+      if (Capacitor.isNativePlatform()) {
+        notifySleepStarted('', activeSleep.startUtc);
+      }
     } else {
       void clearActiveTimerNotification('lc-active-sleep');
     }
 
     if (activeNursing?.activeSide) {
-      notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc);
+      if (Capacitor.isNativePlatform()) {
+        notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc);
+      }
     } else {
       void clearActiveTimerNotification('lc-active-feed');
     }
@@ -474,6 +480,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.put(record);
     setSleeps((prev) => [...prev, record]);
     await bumpSync('sleeps', record.id, 'upsert', record);
+    if (!Capacitor.isNativePlatform()) {
+      notifySleepStarted('', record.startUtc);
+    }
     if (cloudAuth.signedIn) {
       const started = formatLocalTime(record.startUtc);
       void sendPartnerTimerPush({
@@ -637,6 +646,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await db.feeds.put(record);
       setFeeds((prev) => [...prev, record]);
       await bumpSync('feeds', record.id, 'upsert', record);
+      if (!Capacitor.isNativePlatform()) {
+        notifyNursingStarted('', side, record.startUtc);
+      }
       if (cloudAuth.signedIn) {
         const started = formatLocalTime(record.startUtc);
         void sendPartnerTimerPush({
