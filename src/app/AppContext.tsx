@@ -139,7 +139,7 @@ interface AppContextValue {
   toggleVaccine: (scheduleKey: string) => Promise<void>;
   // Shop
   addShopItem: (item: Omit<TrackedItem, 'id' | 'householdId' | 'updatedAt'>) => Promise<void>;
-  updateShopItem: (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings'>>) => Promise<void>;
+  updateShopItem: (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings' | 'notes'>>) => Promise<void>;
   restockShopItem: (item: TrackedItem, qty?: number, unitPrice?: number) => Promise<void>;
   updateShopItemPrice: (id: string, newPriceAud: number, listingId?: string) => Promise<void>;
   addStoreListing: (itemId: string, store: string, priceAud: number, productUrl?: string) => Promise<void>;
@@ -1213,7 +1213,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Merged into ${existing.name}`);
   }, [shopItems, bumpSync, showToast]);
 
-  const updateShopItem = useCallback(async (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings'>>) => {
+  const updateShopItem = useCallback(async (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings' | 'notes'>>) => {
     const existing = shopItems.find((s) => s.id === id) ?? (await db.shopItems.get(id));
     if (!existing) return;
     const updated: TrackedItem = { ...existing, ...patch, updatedAt: new Date().toISOString() };

@@ -1,28 +1,30 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Shop, Sync/Reset, and GUI verification', () => {
-  test('Shop: Stocktake product list, stock stepper, low-stock alert, and multiple direct links', async ({ page }) => {
+  test('Shop: Shopping item list with details, multiple direct links, and offline URL auto-fill', async ({ page }) => {
     await page.goto('/?demo=1');
     await expect(page.getByRole('button', { name: /Sleep/i }).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Shop', exact: true }).click();
-    await expect(page.getByRole('heading', { name: /Stocktake/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Shopping List/i })).toBeVisible();
 
-    // 1. Add Product: enter URL first -> blur auto-fills Product Name + Store label offline
-    await page.getByRole('button', { name: /Add Product/i }).click();
+    // 1. Add Item: enter URL first -> blur auto-fills Item Name + Store label offline
+    await page.getByRole('button', { name: /Add Item/i }).click();
     const firstUrlInput = page.getByPlaceholder('Direct URL #1 (paste link)');
     await firstUrlInput.fill('https://www.chemistwarehouse.com.au/buy/12345/huggies-ultra-dry-nappies?utm_source=test');
     await firstUrlInput.blur();
-    await expect(page.getByPlaceholder('Product name (e.g. Huggies Size 3 108pk)')).toHaveValue('Huggies Ultra Dry Nappies');
+    await expect(page.getByPlaceholder('Item name (e.g. Huggies Size 3 108pk)')).toHaveValue('Huggies Ultra Dry Nappies');
     await expect(firstUrlInput).toHaveValue('https://www.chemistwarehouse.com.au/buy/12345/huggies-ultra-dry-nappies');
 
+    await page.getByPlaceholder('Details / notes (size, brand, target price, aisle...)').fill('Size 3 unisex box, grab on half-price special');
     await page.getByRole('button', { name: /\+ Add another link/i }).click();
     await page.getByPlaceholder('Direct URL #2 (paste link)').fill('https://www.woolworths.com.au/shop/productdetails/99999/huggies-ultra-dry-nappies');
-    await page.getByRole('button', { name: 'Save Product', exact: true }).click();
+    await page.getByRole('button', { name: 'Save Item', exact: true }).click();
 
-    // 2. Verify product card, both direct links, and stock stepper
+    // 2. Verify item card, notes, and both direct links (no stock counter)
     const itemCard = page.locator('.surface-card', { hasText: 'Huggies Ultra Dry Nappies' });
     await expect(itemCard).toBeVisible();
+    await expect(itemCard).toContainText('Size 3 unisex box, grab on half-price special');
     await expect(itemCard).toContainText('Chemist Warehouse');
     await expect(itemCard).toContainText('Woolworths');
     await expect(itemCard.getByRole('link', { name: 'Open' })).toHaveCount(2);
@@ -33,10 +35,6 @@ test.describe('Shop, Sync/Reset, and GUI verification', () => {
     await itemCard.getByRole('button', { name: 'Save Link', exact: true }).click();
     await expect(itemCard).toContainText('Big W');
     await expect(itemCard.getByRole('link', { name: 'Open' })).toHaveCount(3);
-
-    // 4. Increment stock via + stepper
-    await itemCard.getByRole('button', { name: /Increase stock for Huggies Ultra Dry Nappies/i }).click();
-    await expect(itemCard).toContainText('2');
   });
 
   test('Single Child Profile, Vaccines Due Dates, and Clean Reset', async ({ page }) => {

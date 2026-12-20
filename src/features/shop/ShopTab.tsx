@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, ExternalLink, Link2, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ExternalLink, Link2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { cleanProductUrl, parseProductFromUrl } from '@/domain/shopUrl';
 import type { ShopCategory, StoreListing } from '@/types/models';
@@ -46,8 +46,7 @@ export function ShopTab() {
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ShopCategory>('nappies');
-  const [stockCount, setStockCount] = useState('1');
-  const [lowStockThreshold, setLowStockThreshold] = useState('1');
+  const [notes, setNotes] = useState('');
   const [draftLinks, setDraftLinks] = useState<DraftLink[]>([{ id: 'dl-1', label: '', url: '' }]);
 
   const [addingLinkForId, setAddingLinkForId] = useState<string | null>(null);
@@ -59,11 +58,8 @@ export function ShopTab() {
     id: string;
     name: string;
     category: ShopCategory;
-    stockCount: string;
-    lowStockThreshold: string;
+    notes: string;
   } | null>(null);
-
-  const lowStockItems = shopItems.filter((i) => i.lowStockThreshold > 0 && i.stockCount <= i.lowStockThreshold);
 
   function updateDraftLink(id: string, patch: Partial<DraftLink>) {
     setDraftLinks((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
@@ -100,24 +96,18 @@ export function ShopTab() {
       store: validListings[0]?.store ?? 'Saved',
       productUrl: validListings[0]?.productUrl,
       listings: validListings,
+      notes: notes.trim() || undefined,
       baselinePriceAud: 0,
       currentPriceAud: 0,
-      stockCount: Math.max(0, Number(stockCount) || 0),
-      lowStockThreshold: Math.max(0, Number(lowStockThreshold) || 0)
+      stockCount: 0,
+      lowStockThreshold: 0
     });
 
     setName('');
     setCategory('nappies');
-    setStockCount('1');
-    setLowStockThreshold('1');
+    setNotes('');
     setDraftLinks([{ id: 'dl-1', label: '', url: '' }]);
     setShowAdd(false);
-  }
-
-  async function handleAdjustStock(itemId: string, current: number, delta: number) {
-    const next = Math.max(0, current + delta);
-    if (next === current) return;
-    await updateShopItem(itemId, { stockCount: next });
   }
 
   async function handleAddLinkToItem(itemId: string, existingListings: StoreListing[]) {
@@ -142,86 +132,52 @@ export function ShopTab() {
 
   return (
     <div className="space-y-3.5 text-[13px]">
-      {/* Low Stock Banner */}
-      {lowStockItems.length > 0 && (
-        <div
-          className="rounded-2xl p-3 flex items-start gap-2.5"
-          style={{ backgroundColor: 'var(--warn-bg)', border: '1px solid var(--warn)' }}
-        >
-          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--warn)' }} aria-hidden="true" />
-          <div>
-            <div className="font-semibold" style={{ color: 'var(--warn)' }}>
-              {lowStockItems.length} {lowStockItems.length === 1 ? 'Item' : 'Items'} Running Low
-            </div>
-            <div className="mt-0.5">
-              {lowStockItems.map((i) => `${i.name} (${i.stockCount})`).join(', ')}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[16px] font-bold">Stocktake ({shopItems.length})</h2>
+        <h2 className="text-[16px] font-bold">Shopping List ({shopItems.length})</h2>
         <button
           type="button"
           onClick={() => setShowAdd((s) => !s)}
           className="btn-press px-3.5 py-2 rounded-xl font-semibold flex items-center gap-1 min-h-[44px]"
           style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
         >
-          <Plus className="w-4 h-4" aria-hidden="true" /> Add Product
+          <Plus className="w-4 h-4" aria-hidden="true" /> Add Item
         </button>
       </div>
 
-      {/* Add Product Form */}
+      {/* Add Item Form */}
       {showAdd && (
         <form onSubmit={handleAdd} className="surface-card rounded-2xl p-3.5 space-y-3">
-          <div className="text-[14px] font-semibold">Add Product</div>
+          <div className="text-[14px] font-semibold">Add Item</div>
 
           <input
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Product name (e.g. Huggies Size 3 108pk)"
+            placeholder="Item name (e.g. Huggies Size 3 108pk)"
             className="w-full px-3 py-2.5 rounded-xl surface-subtle text-[14px] min-h-[44px]"
           />
 
-          <div className="grid grid-cols-3 gap-2 tabular">
-            <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>Category</span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as ShopCategory)}
-                className="w-full min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle text-[13px] min-h-[44px]"
-              >
-                {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>On Hand</span>
-              <input
-                type="number"
-                min={0}
-                inputMode="numeric"
-                value={stockCount}
-                onChange={(e) => setStockCount(e.target.value)}
-                className="w-full min-w-0 px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]"
-              />
-            </label>
-            <label className="space-y-1">
-              <span style={{ color: 'var(--muted)' }}>Low Alert</span>
-              <input
-                type="number"
-                min={0}
-                inputMode="numeric"
-                value={lowStockThreshold}
-                onChange={(e) => setLowStockThreshold(e.target.value)}
-                className="w-full min-w-0 px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]"
-              />
-            </label>
-          </div>
+          <label className="block space-y-1">
+            <span style={{ color: 'var(--muted)' }}>Category</span>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ShopCategory)}
+              className="w-full min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle text-[13px] min-h-[44px]"
+            >
+              {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </label>
+
+          <textarea
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Details / notes (size, brand, target price, aisle...)"
+            className="w-full px-3 py-2 rounded-xl surface-subtle text-[13px]"
+          />
 
           {/* Multiple Direct Links */}
           <div className="space-y-2">
@@ -299,7 +255,7 @@ export function ShopTab() {
               className="btn-press flex-1 py-2.5 rounded-xl font-semibold min-h-[44px]"
               style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
             >
-              Save Product
+              Save Item
             </button>
             <button
               type="button"
@@ -315,17 +271,16 @@ export function ShopTab() {
       {/* Empty State */}
       {shopItems.length === 0 && !showAdd && (
         <div className="surface-card rounded-2xl p-6 text-center space-y-2">
-          <div className="font-semibold text-[14px]">No products in your stocktake yet</div>
+          <div className="font-semibold text-[14px]">No items on your shopping list yet</div>
           <div style={{ color: 'var(--muted)' }}>
-            Add nappies, formula, wipes, or essentials and attach direct links to where you buy them.
+            Add nappies, formula, wipes, or essentials with notes and direct links so you know what to look for when shopping.
           </div>
         </div>
       )}
 
-      {/* Product List */}
+      {/* Item List */}
       <div className="space-y-2.5">
         {shopItems.map((item) => {
-          const isLow = item.lowStockThreshold > 0 && item.stockCount <= item.lowStockThreshold;
           const links: StoreListing[] =
             item.listings && item.listings.length > 0
               ? item.listings.filter((l) => Boolean(l.productUrl))
@@ -335,51 +290,22 @@ export function ShopTab() {
 
           return (
             <div key={item.id} className="surface-card rounded-2xl p-3.5 space-y-2.5">
-              {/* Top Row: Name + Stock Stepper */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+              {/* Top Row: Name + Category + Details */}
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-start justify-between gap-2">
                   <div className="font-semibold text-[14px]">{item.name}</div>
-                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap" style={{ color: 'var(--muted)' }}>
-                    <span>{CATEGORY_LABELS[item.category] ?? item.category}</span>
-                    {item.lowStockThreshold > 0 && (
-                      <span>· Alert at {item.lowStockThreshold}</span>
-                    )}
-                    {isLow && (
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[11px] font-semibold"
-                        style={{ backgroundColor: 'var(--warn-bg)', color: 'var(--warn)' }}
-                      >
-                        Low stock
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Inline Stocktake Counter */}
-                <div className="flex items-center gap-1 shrink-0 tabular">
-                  <button
-                    type="button"
-                    onClick={() => void handleAdjustStock(item.id, item.stockCount, -1)}
-                    aria-label={`Decrease stock for ${item.name}`}
-                    className="btn-press w-10 h-10 rounded-xl surface-subtle flex items-center justify-center"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
                   <span
-                    className="min-w-[2.25rem] text-center font-bold text-[15px]"
-                    style={{ color: isLow ? 'var(--warn)' : 'var(--text)' }}
+                    className="px-2 py-0.5 rounded-lg text-[11px] font-medium shrink-0 surface-subtle"
+                    style={{ color: 'var(--muted)' }}
                   >
-                    {item.stockCount}
+                    {CATEGORY_LABELS[item.category] ?? item.category}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleAdjustStock(item.id, item.stockCount, 1)}
-                    aria-label={`Increase stock for ${item.name}`}
-                    className="btn-press w-10 h-10 rounded-xl surface-subtle flex items-center justify-center"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
                 </div>
+                {item.notes && (
+                  <div className="whitespace-pre-wrap leading-snug" style={{ color: 'var(--muted)' }}>
+                    {item.notes}
+                  </div>
+                )}
               </div>
 
               {/* Saved Direct Links */}
@@ -494,7 +420,7 @@ export function ShopTab() {
                 </form>
               )}
 
-              {/* Edit Product Form */}
+              {/* Edit Item Form */}
               {editingItem && editingItem.id === item.id && (
                 <form
                   onSubmit={async (e) => {
@@ -503,8 +429,7 @@ export function ShopTab() {
                     await updateShopItem(item.id, {
                       name: editingItem.name.trim(),
                       category: editingItem.category,
-                      stockCount: Math.max(0, Number(editingItem.stockCount) || 0),
-                      lowStockThreshold: Math.max(0, Number(editingItem.lowStockThreshold) || 0)
+                      notes: editingItem.notes.trim() || undefined
                     });
                     setEditingItem(null);
                   }}
@@ -514,39 +439,26 @@ export function ShopTab() {
                     required
                     value={editingItem.name}
                     onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-                    placeholder="Product name"
+                    placeholder="Item name"
                     className="w-full px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
                   />
-                  <div className="grid grid-cols-3 gap-2 tabular">
-                    <select
-                      value={editingItem.category}
-                      onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value as ShopCategory })}
-                      aria-label="Product category"
-                      className="min-w-0 px-2 py-2 rounded-lg surface-card min-h-[44px]"
-                    >
-                      {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>{v}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingItem.stockCount}
-                      onChange={(e) => setEditingItem({ ...editingItem, stockCount: e.target.value })}
-                      placeholder="Stock"
-                      aria-label="Stock on hand"
-                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      value={editingItem.lowStockThreshold}
-                      onChange={(e) => setEditingItem({ ...editingItem, lowStockThreshold: e.target.value })}
-                      placeholder="Alert"
-                      aria-label="Low stock alert"
-                      className="min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
-                    />
-                  </div>
+                  <select
+                    value={editingItem.category}
+                    onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value as ShopCategory })}
+                    aria-label="Item category"
+                    className="w-full min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                  >
+                    {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
+                      <option key={k} value={k}>{v}</option>
+                    ))}
+                  </select>
+                  <textarea
+                    rows={2}
+                    value={editingItem.notes}
+                    onChange={(e) => setEditingItem({ ...editingItem, notes: e.target.value })}
+                    placeholder="Details / notes (size, brand, target price, aisle...)"
+                    className="w-full px-2.5 py-2 rounded-lg surface-card text-[13px]"
+                  />
                   <div className="flex gap-2">
                     <button
                       type="submit"
@@ -596,8 +508,7 @@ export function ShopTab() {
                             id: item.id,
                             name: item.name,
                             category: item.category,
-                            stockCount: String(item.stockCount),
-                            lowStockThreshold: String(item.lowStockThreshold)
+                            notes: item.notes ?? ''
                           }
                     )
                   }

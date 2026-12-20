@@ -182,6 +182,7 @@ export interface TrackedItem {
   currentPriceAud: number;
   stockCount: number;
   lowStockThreshold: number;
+  notes?: string;
   lastCheckedUtc?: string;
   updatedAt: string;
 }
