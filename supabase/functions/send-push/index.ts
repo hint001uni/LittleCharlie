@@ -6,6 +6,7 @@
 //   VAPID_SUBJECT (e.g. mailto:family@littlecharlie.local)
 //   SUPABASE_URL
 //   SUPABASE_SERVICE_ROLE_KEY
+//   FIREBASE_SERVICE_ACCOUNT_JSON (optional, enables native Android APK FCM push)
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import webpush from 'npm:web-push@3.6.7';
@@ -34,6 +35,99 @@ interface ReminderRow {
   due_at: string;
   title: string;
   body: string;
+}
+
+interface FirebaseServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
+
+function base64UrlEncode(input: Uint8Array | string): string {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function getFcmAccessToken(sa: FirebaseServiceAccount): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = base64UrlEncode(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: now,
+      exp: now + 3600
+    })
+  );
+  const signingInput = `${header}.${claim}`;
+
+  const pemBody = sa.private_key
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\s+/g, '');
+  const keyDer = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
+  const cryptoKey = await crypto.subtle.importKey(
+    'pkcs8',
+    keyDer.buffer,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    cryptoKey,
+    new TextEncoder().encode(signingInput)
+  );
+  const jwt = `${signingInput}.${base64UrlEncode(new Uint8Array(signature))}`;
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt
+    })
+  });
+  if (!res.ok) {
+    throw new Error(`FCM OAuth failed: ${res.status}`);
+  }
+  const json = (await res.json()) as { access_token?: string };
+  if (!json.access_token) throw new Error('Missing FCM access_token');
+  return json.access_token;
+}
+
+async function sendFcmDataMessage(params: {
+  sa: FirebaseServiceAccount;
+  accessToken: string;
+  token: string;
+  data: Record<string, string>;
+}): Promise<{ ok: boolean; unregistered?: boolean }> {
+  const res = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${params.sa.project_id}/messages:send`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        message: {
+          token: params.token,
+          android: { priority: 'HIGH' },
+          data: params.data
+        }
+      })
+    }
+  );
+  if (res.ok) return { ok: true };
+  const text = await res.text();
+  if (res.status === 404 || text.includes('UNREGISTERED')) {
+    return { ok: false, unregistered: true };
+  }
+  return { ok: false };
 }
 
 function isInQuietHours(timezone: string, quietStart: string, quietEnd: string): boolean {
@@ -84,6 +178,71 @@ Deno.serve(async (req) => {
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
   const admin = createClient(supabaseUrl, serviceKey);
 
+  let firebaseSa: FirebaseServiceAccount | null = null;
+  let fcmAccessToken: string | null = null;
+  const rawFirebaseSa = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON');
+  if (rawFirebaseSa) {
+    try {
+      firebaseSa = JSON.parse(rawFirebaseSa) as FirebaseServiceAccount;
+    } catch {
+      firebaseSa = null;
+    }
+  }
+
+  async function ensureFcmToken(): Promise<string | null> {
+    if (!firebaseSa) return null;
+    if (!fcmAccessToken) {
+      fcmAccessToken = await getFcmAccessToken(firebaseSa);
+    }
+    return fcmAccessToken;
+  }
+
+  async function dispatchToSub(
+    sub: PushSubRow,
+    payload: { title: string; body: string; tag: string; action?: string; startMs?: string }
+  ): Promise<boolean> {
+    if (sub.endpoint.startsWith('fcm:')) {
+      if (!firebaseSa) return false;
+      const accessToken = await ensureFcmToken();
+      if (!accessToken) return false;
+      const token = sub.endpoint.slice(4);
+      const result = await sendFcmDataMessage({
+        sa: firebaseSa,
+        accessToken,
+        token,
+        data: {
+          title: payload.title,
+          body: payload.body,
+          tag: payload.tag,
+          action: payload.action ?? 'alert',
+          ...(payload.startMs ? { startMs: payload.startMs } : {})
+        }
+      });
+      if (result.unregistered) {
+        await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+      }
+      return result.ok;
+    }
+
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        JSON.stringify({
+          title: payload.title,
+          body: payload.body,
+          tag: payload.tag
+        })
+      );
+      return true;
+    } catch (err: unknown) {
+      const status = (err as { statusCode?: number })?.statusCode;
+      if (status === 404 || status === 410) {
+        await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+      }
+      return false;
+    }
+  }
+
   let body: { mode?: string; householdId?: string; excludeEndpoint?: string } = {};
   try {
     body = await req.json();
@@ -100,22 +259,13 @@ Deno.serve(async (req) => {
 
     let sent = 0;
     for (const sub of (subs ?? []) as PushSubRow[]) {
-      try {
-        await webpush.sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          JSON.stringify({
-            title: 'LittleCharlie Test Push',
-            body: 'Background notifications are working on this phone.',
-            tag: 'lc-test-push'
-          })
-        );
-        sent++;
-      } catch (err: unknown) {
-        const status = (err as { statusCode?: number })?.statusCode;
-        if (status === 404 || status === 410) {
-          await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
-        }
-      }
+      const ok = await dispatchToSub(sub, {
+        title: 'LittleCharlie Test Push',
+        body: 'Background notifications are working on this phone.',
+        tag: 'lc-test-push',
+        action: 'alert'
+      });
+      if (ok) sent++;
     }
 
     return new Response(JSON.stringify({ ok: true, sent }), {
@@ -154,22 +304,24 @@ Deno.serve(async (req) => {
           : rem.category === 'partnerUpdates' && /^Nursing/i.test(rem.title)
             ? 'lc-active-feed'
             : `lc-${rem.category}`;
-      try {
-        await webpush.sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          JSON.stringify({
-            title: rem.title,
-            body: rem.body,
-            tag
-          })
-        );
-        dispatched++;
-      } catch (err: unknown) {
-        const status = (err as { statusCode?: number })?.statusCode;
-        if (status === 404 || status === 410) {
-          await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
-        }
-      }
+      const action =
+        rem.category === 'partnerUpdates' && /^(Sleep|Nursing) started/i.test(rem.title)
+          ? 'timer_start'
+          : rem.category === 'partnerUpdates' && /^(Sleep|Nursing) ended/i.test(rem.title)
+            ? 'timer_end'
+            : 'alert';
+      const startMs =
+        action === 'timer_start'
+          ? String(Number.isFinite(Date.parse(rem.due_at)) ? Date.parse(rem.due_at) : Date.now())
+          : undefined;
+      const ok = await dispatchToSub(sub, {
+        title: rem.title,
+        body: rem.body,
+        tag,
+        action,
+        startMs
+      });
+      if (ok) dispatched++;
     }
 
     await admin.from('push_reminders').update({ sent_at: nowIso }).eq('id', rem.id);

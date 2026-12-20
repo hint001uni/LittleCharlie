@@ -12,10 +12,12 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.firebase.messaging.FirebaseMessaging;
 
 @CapacitorPlugin(name = "TimerNotification")
 public class TimerNotificationPlugin extends Plugin {
@@ -24,11 +26,11 @@ public class TimerNotificationPlugin extends Plugin {
     private static final int FEED_NOTIF_ID = 1002;
     private static final int REQ_POST_NOTIF = 4001;
 
-    private int notificationIdForTag(String tag) {
+    private static int notificationIdForTag(String tag) {
         return "lc-active-feed".equals(tag) ? FEED_NOTIF_ID : SLEEP_NOTIF_ID;
     }
 
-    private void ensureChannel(Context ctx) {
+    private static void ensureChannel(Context ctx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
@@ -44,28 +46,17 @@ public class TimerNotificationPlugin extends Plugin {
         }
     }
 
-    @PluginMethod
-    public void showTimer(PluginCall call) {
-        String tag = call.getString("tag", "lc-active-sleep");
-        String title = call.getString("title", "Timer running");
-        String body = call.getString("body", "Active timer");
-        Long startMsObj = call.getLong("startMs");
-        long startMs = startMsObj != null ? startMsObj : System.currentTimeMillis();
-
-        Context ctx = getContext();
+    public static void showActiveTimerNotification(
+        Context ctx,
+        String tag,
+        String title,
+        String body,
+        long startMs
+    ) {
         ensureChannel(ctx);
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
-                if (getActivity() != null) {
-                    ActivityCompat.requestPermissions(
-                        getActivity(),
-                        new String[] { Manifest.permission.POST_NOTIFICATIONS },
-                        REQ_POST_NOTIF
-                    );
-                }
-                call.resolve();
                 return;
             }
         }
@@ -97,13 +88,74 @@ public class TimerNotificationPlugin extends Plugin {
         }
 
         NotificationManagerCompat.from(ctx).notify(notificationIdForTag(tag), builder.build());
+    }
+
+    public static void clearActiveTimerNotification(Context ctx, String tag) {
+        NotificationManagerCompat.from(ctx).cancel(notificationIdForTag(tag));
+    }
+
+    @PluginMethod
+    public void showTimer(PluginCall call) {
+        String tag = call.getString("tag", "lc-active-sleep");
+        String title = call.getString("title", "Timer running");
+        String body = call.getString("body", "Active timer");
+        Long startMsObj = call.getLong("startMs");
+        long startMs = startMsObj != null ? startMsObj : System.currentTimeMillis();
+
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+                if (getActivity() != null) {
+                    ActivityCompat.requestPermissions(
+                        getActivity(),
+                        new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                        REQ_POST_NOTIF
+                    );
+                }
+                call.resolve();
+                return;
+            }
+        }
+
+        showActiveTimerNotification(ctx, tag, title, body, startMs);
         call.resolve();
     }
 
     @PluginMethod
     public void clearTimer(PluginCall call) {
         String tag = call.getString("tag", "lc-active-sleep");
-        NotificationManagerCompat.from(getContext()).cancel(notificationIdForTag(tag));
+        clearActiveTimerNotification(getContext(), tag);
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getFcmToken(PluginCall call) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED && getActivity() != null) {
+                ActivityCompat.requestPermissions(
+                    getActivity(),
+                    new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                    REQ_POST_NOTIF
+                );
+            }
+        }
+
+        try {
+            FirebaseMessaging.getInstance().getToken()
+                .addOnCompleteListener(task -> {
+                    if (!task.isSuccessful() || task.getResult() == null) {
+                        call.reject("Failed to get FCM token");
+                        return;
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("token", task.getResult());
+                    call.resolve(ret);
+                });
+        } catch (Exception e) {
+            call.reject("Firebase not configured: " + e.getMessage());
+        }
     }
 }

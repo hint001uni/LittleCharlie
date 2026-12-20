@@ -1,5 +1,26 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getSupabaseClient } from '@/db/sync';
 import type { PushPreferences } from '@/types/models';
+
+interface NativePushPluginApi {
+  getFcmToken(): Promise<{ token: string }>;
+}
+
+const NativeTimerNotification = registerPlugin<NativePushPluginApi>('TimerNotification');
+const FCM_TOKEN_STORAGE_KEY = 'lc_fcm_token';
+
+function isNativeAndroid(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+function getStoredFcmEndpoint(): string | undefined {
+  try {
+    const token = localStorage.getItem(FCM_TOKEN_STORAGE_KEY);
+    return token ? `fcm:${token}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export const DEFAULT_PUSH_PREFS: PushPreferences = {
   medsDue: true,
@@ -22,6 +43,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 }
 
 export function isPushSupported(): boolean {
+  if (isNativeAndroid()) return true;
   return (
     typeof window !== 'undefined' &&
     'serviceWorker' in navigator &&
@@ -31,6 +53,7 @@ export function isPushSupported(): boolean {
 }
 
 export function isVapidConfigured(): boolean {
+  if (isNativeAndroid()) return true;
   return Boolean(import.meta.env.VITE_VAPID_PUBLIC_KEY);
 }
 
@@ -40,6 +63,15 @@ export async function getPushStatus(): Promise<{
   permission: NotificationPermission | 'unsupported';
   subscribed: boolean;
 }> {
+  if (isNativeAndroid()) {
+    const hasToken = Boolean(getStoredFcmEndpoint());
+    return {
+      supported: true,
+      vapidConfigured: true,
+      permission: hasToken ? 'granted' : 'default',
+      subscribed: hasToken
+    };
+  }
   if (!isPushSupported()) {
     return { supported: false, vapidConfigured: isVapidConfigured(), permission: 'unsupported', subscribed: false };
   }
@@ -65,6 +97,43 @@ export async function subscribeToWebPush(params: {
   quietStart: string;
   quietEnd: string;
 }): Promise<{ ok: boolean; error?: string }> {
+  if (isNativeAndroid()) {
+    const client = await getSupabaseClient();
+    if (!client) return { ok: false, error: 'Cloud sync must be unlocked to register background push.' };
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return { ok: false, error: 'Sign in with your family passphrase first.' };
+
+    try {
+      const { token } = await NativeTimerNotification.getFcmToken();
+      if (!token) return { ok: false, error: 'Could not obtain Android FCM token.' };
+      const endpoint = `fcm:${token}`;
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Australia/Adelaide';
+      const { error } = await client.from('push_subscriptions').upsert(
+        {
+          endpoint,
+          household_id: params.householdId,
+          p256dh: 'fcm',
+          auth: 'fcm',
+          prefs: params.prefs,
+          timezone,
+          quiet_start: params.quietStart,
+          quiet_end: params.quietEnd,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'endpoint' }
+      );
+      if (error) return { ok: false, error: error.message };
+      try {
+        localStorage.setItem(FCM_TOKEN_STORAGE_KEY, token);
+      } catch {
+        // Ignore storage errors
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Failed to enable Android push.' };
+    }
+  }
+
   if (!isPushSupported()) return { ok: false, error: 'Push notifications are not supported in this browser.' };
   const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
   if (!vapidPublicKey) return { ok: false, error: 'Push notifications are not configured on this deployment yet.' };
@@ -112,6 +181,25 @@ export async function subscribeToWebPush(params: {
 }
 
 export async function unsubscribeFromWebPush(): Promise<void> {
+  if (isNativeAndroid()) {
+    const endpoint = getStoredFcmEndpoint();
+    try {
+      localStorage.removeItem(FCM_TOKEN_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    if (endpoint) {
+      try {
+        const client = await getSupabaseClient();
+        if (client) {
+          await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    return;
+  }
   if (!isPushSupported()) return;
   try {
     const reg = await navigator.serviceWorker.ready;
@@ -134,6 +222,27 @@ export async function syncPushPreferences(params: {
   quietStart: string;
   quietEnd: string;
 }): Promise<void> {
+  if (isNativeAndroid()) {
+    const endpoint = getStoredFcmEndpoint();
+    if (!endpoint) return;
+    try {
+      const client = await getSupabaseClient();
+      if (!client) return;
+      await client
+        .from('push_subscriptions')
+        .update({
+          prefs: params.prefs,
+          quiet_start: params.quietStart,
+          quiet_end: params.quietEnd,
+          updated_at: new Date().toISOString()
+        })
+        .eq('endpoint', endpoint)
+        .eq('household_id', params.householdId);
+    } catch {
+      // Best effort
+    }
+    return;
+  }
   if (!isPushSupported()) return;
   try {
     const reg = await navigator.serviceWorker.ready;
@@ -222,7 +331,9 @@ export async function sendPartnerTimerPush(params: {
       body: params.body
     });
     let excludeEndpoint: string | undefined;
-    if (isPushSupported()) {
+    if (isNativeAndroid()) {
+      excludeEndpoint = getStoredFcmEndpoint();
+    } else if (isPushSupported()) {
       try {
         const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();

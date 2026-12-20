@@ -1,0 +1,99 @@
+package au.littlecharlie.app;
+
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+import java.util.Map;
+
+public class LittleCharlieMessagingService extends FirebaseMessagingService {
+    private static final String ALERTS_CHANNEL_ID = "lc_alerts";
+
+    private void ensureAlertsChannel(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                ALERTS_CHANNEL_ID,
+                "LittleCharlie Alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription("Partner updates, medication reminders, and alerts");
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    @Override
+    public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
+        Map<String, String> data = remoteMessage.getData();
+        if (data.isEmpty()) return;
+
+        String title = data.get("title");
+        String body = data.get("body");
+        String tag = data.get("tag");
+        String action = data.get("action");
+        String startMsStr = data.get("startMs");
+
+        if (title == null || title.isEmpty()) title = "LittleCharlie";
+        if (body == null) body = "";
+        if (tag == null || tag.isEmpty()) tag = "lc-alert";
+
+        if ("timer_start".equals(action)) {
+            long startMs = System.currentTimeMillis();
+            if (startMsStr != null && !startMsStr.isEmpty()) {
+                try {
+                    startMs = Long.parseLong(startMsStr);
+                } catch (NumberFormatException ignored) {
+                    // Fallback to current time
+                }
+            }
+            TimerNotificationPlugin.showActiveTimerNotification(this, tag, title, body, startMs);
+            return;
+        }
+
+        if ("timer_end".equals(action)) {
+            TimerNotificationPlugin.clearActiveTimerNotification(this, tag);
+        }
+
+        showAlertNotification(tag, title, body);
+    }
+
+    private void showAlertNotification(String tag, String title, String body) {
+        ensureAlertsChannel(this);
+
+        Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launchIntent != null) {
+            launchIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        }
+        int notifId = Math.abs(tag.hashCode()) + 2000;
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent contentIntent = launchIntent != null
+            ? PendingIntent.getActivity(this, notifId, launchIntent, piFlags)
+            : null;
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, ALERTS_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH);
+
+        if (contentIntent != null) {
+            builder.setContentIntent(contentIntent);
+        }
+
+        try {
+            NotificationManagerCompat.from(this).notify(notifId, builder.build());
+        } catch (SecurityException ignored) {
+            // POST_NOTIFICATIONS not granted
+        }
+    }
+}
