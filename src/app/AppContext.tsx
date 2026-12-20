@@ -14,13 +14,21 @@ import {
 import { getChildAgeInfo, getLocalDateKey, formatLocalTime } from '@/domain/time';
 import { predictSchedule } from '@/domain/predictions';
 import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
+import { Capacitor } from '@capacitor/core';
 import {
   clearActiveTimerNotification,
   notifyNursingStarted,
   notifySleepStarted,
   subscribeNativeTimerActions
 } from '@/domain/timerNotifications';
-import { cancelPushReminder, schedulePushReminder, sendPartnerTimerPush } from '@/sync/push';
+import {
+  cancelPushReminder,
+  DEFAULT_PUSH_PREFS,
+  getPushStatus,
+  schedulePushReminder,
+  sendPartnerTimerPush,
+  subscribeToWebPush
+} from '@/sync/push';
 import type {
   AppSettings,
   BreastSide,
@@ -707,6 +715,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await bumpSync('feeds', id, 'delete');
     showToast('Feeding timer reset');
   }, [bumpSync, showToast]);
+
+  // Auto-prompt & register native Android FCM notifications once signed into Cloud Sync
+  useEffect(() => {
+    if (!cloudAuth.signedIn || !Capacitor.isNativePlatform()) return;
+    let cancelled = false;
+    void (async () => {
+      const status = await getPushStatus();
+      if (cancelled || status.subscribed) return;
+      await subscribeToWebPush({
+        householdId: settings.householdId,
+        prefs: settings.pushPrefs ?? DEFAULT_PUSH_PREFS,
+        quietStart: settings.alertRules.quietHoursStart ?? '21:00',
+        quietEnd: settings.alertRules.quietHoursEnd ?? '07:00'
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    cloudAuth.signedIn,
+    settings.householdId,
+    settings.pushPrefs,
+    settings.alertRules.quietHoursStart,
+    settings.alertRules.quietHoursEnd
+  ]);
 
   // Handle Android lock-screen notification action buttons & Home Screen widget taps
   useEffect(() => {

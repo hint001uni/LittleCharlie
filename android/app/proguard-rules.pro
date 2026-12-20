@@ -1,4 +1,6 @@
-# Add project specific ProGuard rules here.
+# Keep LittleCharlie native Capacitor plugin, FCM service, widget provider, and receivers
+-keep class au.littlecharlie.app.** { *; }
+-keepattributes *Annotation*
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.
 #

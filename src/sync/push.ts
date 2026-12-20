@@ -27,7 +27,7 @@ export const DEFAULT_PUSH_PREFS: PushPreferences = {
   nextNap: true,
   healthAlerts: true,
   priceDrops: false,
-  partnerUpdates: false
+  partnerUpdates: true
 };
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
