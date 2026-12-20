@@ -4,6 +4,46 @@ import { formatLocalTime } from './time';
 interface TimerNotificationPluginApi {
   showTimer(options: { tag: string; title: string; body: string; startMs: number }): Promise<void>;
   clearTimer(options: { tag: string }): Promise<void>;
+  consumePendingAction(): Promise<{ action: string | null }>;
+  addListener(
+    eventName: 'timerAction',
+    listenerFunc: (data: { action: string }) => void
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+export type NativeTimerAction = 'stop_sleep' | 'stop_feed' | 'switch_feed' | 'quick_sleep' | 'quick_feed';
+
+export function subscribeNativeTimerActions(onAction: (action: NativeTimerAction) => void): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let disposed = false;
+  let removeHandle: (() => Promise<void>) | null = null;
+
+  void NativeTimerNotification.consumePendingAction()
+    .then(({ action }) => {
+      if (!disposed && action) {
+        onAction(action as NativeTimerAction);
+      }
+    })
+    .catch(() => {});
+
+  void NativeTimerNotification.addListener('timerAction', ({ action }) => {
+    if (!disposed && action) {
+      onAction(action as NativeTimerAction);
+    }
+  })
+    .then((handle) => {
+      if (disposed) {
+        void handle.remove();
+      } else {
+        removeHandle = handle.remove;
+      }
+    })
+    .catch(() => {});
+
+  return () => {
+    disposed = true;
+    if (removeHandle) void removeHandle();
+  };
 }
 
 const NativeTimerNotification = registerPlugin<TimerNotificationPluginApi>('TimerNotification');

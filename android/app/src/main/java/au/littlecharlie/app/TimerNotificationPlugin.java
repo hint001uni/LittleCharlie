@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import androidx.core.app.ActivityCompat;
@@ -22,9 +23,32 @@ import com.google.firebase.messaging.FirebaseMessaging;
 @CapacitorPlugin(name = "TimerNotification")
 public class TimerNotificationPlugin extends Plugin {
     private static final String CHANNEL_ID = "lc_active_timers";
+    private static final String PENDING_PREFS = "lc_pending_actions";
+    private static final String KEY_PENDING_ACTION = "action";
     private static final int SLEEP_NOTIF_ID = 1001;
     private static final int FEED_NOTIF_ID = 1002;
     private static final int REQ_POST_NOTIF = 4001;
+    private static volatile TimerNotificationPlugin activeInstance;
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = this;
+    }
+
+    public static void storePendingAction(Context ctx, String action) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_PENDING_ACTION, action).apply();
+    }
+
+    public static void dispatchPendingActionIfLoaded(String action) {
+        TimerNotificationPlugin inst = activeInstance;
+        if (inst != null) {
+            JSObject data = new JSObject();
+            data.put("action", action);
+            inst.notifyListeners("timerAction", data, true);
+        }
+    }
 
     private static int notificationIdForTag(String tag) {
         return "lc-active-feed".equals(tag) ? FEED_NOTIF_ID : SLEEP_NOTIF_ID;
@@ -87,11 +111,50 @@ public class TimerNotificationPlugin extends Plugin {
             builder.setContentIntent(contentIntent);
         }
 
+        if ("lc-active-feed".equals(tag)) {
+            Intent switchIntent = new Intent(ctx, TimerActionReceiver.class);
+            switchIntent.setAction(TimerActionReceiver.ACTION_SWITCH_FEED);
+            builder.addAction(
+                0,
+                "Switch Side",
+                PendingIntent.getBroadcast(ctx, 2001, switchIntent, piFlags)
+            );
+            Intent stopIntent = new Intent(ctx, TimerActionReceiver.class);
+            stopIntent.setAction(TimerActionReceiver.ACTION_STOP_FEED);
+            builder.addAction(
+                0,
+                "Stop",
+                PendingIntent.getBroadcast(ctx, 2002, stopIntent, piFlags)
+            );
+        } else {
+            Intent stopIntent = new Intent(ctx, TimerActionReceiver.class);
+            stopIntent.setAction(TimerActionReceiver.ACTION_STOP_SLEEP);
+            builder.addAction(
+                0,
+                "Stop",
+                PendingIntent.getBroadcast(ctx, 2003, stopIntent, piFlags)
+            );
+        }
+
         NotificationManagerCompat.from(ctx).notify(notificationIdForTag(tag), builder.build());
+        LittleCharlieWidgetProvider.saveStateAndUpdate(ctx, true, title, startMs);
     }
 
     public static void clearActiveTimerNotification(Context ctx, String tag) {
         NotificationManagerCompat.from(ctx).cancel(notificationIdForTag(tag));
+        LittleCharlieWidgetProvider.saveStateAndUpdate(ctx, false, "LittleCharlie", 0L);
+    }
+
+    @PluginMethod
+    public void consumePendingAction(PluginCall call) {
+        SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        String action = prefs.getString(KEY_PENDING_ACTION, null);
+        if (action != null) {
+            prefs.edit().remove(KEY_PENDING_ACTION).apply();
+        }
+        JSObject ret = new JSObject();
+        ret.put("action", action);
+        call.resolve(ret);
     }
 
     @PluginMethod

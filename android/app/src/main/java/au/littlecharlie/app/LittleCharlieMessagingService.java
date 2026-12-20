@@ -32,6 +32,15 @@ public class LittleCharlieMessagingService extends FirebaseMessagingService {
     }
 
     @Override
+    public void onNewToken(@NonNull String token) {
+        super.onNewToken(token);
+        getSharedPreferences("lc_fcm_prefs", MODE_PRIVATE)
+            .edit()
+            .putString("fcm_token", token)
+            .apply();
+    }
+
+    @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         Map<String, String> data = remoteMessage.getData();
         if (data.isEmpty()) return;

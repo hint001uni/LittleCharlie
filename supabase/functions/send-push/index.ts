@@ -305,7 +305,7 @@ Deno.serve(async (req) => {
             ? 'lc-active-feed'
             : `lc-${rem.category}`;
       const action =
-        rem.category === 'partnerUpdates' && /^(Sleep|Nursing) started/i.test(rem.title)
+        rem.category === 'partnerUpdates' && /^(Sleeping|Nursing\s*\()/i.test(rem.title)
           ? 'timer_start'
           : rem.category === 'partnerUpdates' && /^(Sleep|Nursing) ended/i.test(rem.title)
             ? 'timer_end'

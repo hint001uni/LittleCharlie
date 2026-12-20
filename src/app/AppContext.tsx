@@ -14,7 +14,12 @@ import {
 import { getChildAgeInfo, getLocalDateKey, formatLocalTime } from '@/domain/time';
 import { predictSchedule } from '@/domain/predictions';
 import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
-import { clearActiveTimerNotification, notifyNursingStarted, notifySleepStarted } from '@/domain/timerNotifications';
+import {
+  clearActiveTimerNotification,
+  notifyNursingStarted,
+  notifySleepStarted,
+  subscribeNativeTimerActions
+} from '@/domain/timerNotifications';
 import { cancelPushReminder, schedulePushReminder, sendPartnerTimerPush } from '@/sync/push';
 import type {
   AppSettings,
@@ -702,6 +707,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await bumpSync('feeds', id, 'delete');
     showToast('Feeding timer reset');
   }, [bumpSync, showToast]);
+
+  // Handle Android lock-screen notification action buttons & Home Screen widget taps
+  useEffect(() => {
+    return subscribeNativeTimerActions((action) => {
+      const activeSleep = sleeps.find((s) => !s.endUtc);
+      const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast');
+      if (action === 'stop_sleep' && activeSleep) {
+        void stopSleep(activeSleep.id);
+      } else if (action === 'stop_feed' && activeNursing) {
+        void saveNursingFeed(activeNursing.id);
+      } else if (action === 'switch_feed' && activeNursing) {
+        const nextSide = activeNursing.activeSide === 'L' ? 'R' : 'L';
+        void toggleNursingSide(nextSide);
+      } else if (action === 'quick_sleep') {
+        if (activeSleep) void stopSleep(activeSleep.id);
+        else void startSleep();
+      } else if (action === 'quick_feed') {
+        if (activeNursing) void saveNursingFeed(activeNursing.id);
+        else void toggleNursingSide('L');
+      }
+    });
+  }, [sleeps, feeds, stopSleep, saveNursingFeed, toggleNursingSide, startSleep]);
 
   const logBottleFeed = useCallback(async (mode: 'formula' | 'expressed', amountMl: number, startUtc?: string, notes?: string) => {
     if (!activeChild) return;
