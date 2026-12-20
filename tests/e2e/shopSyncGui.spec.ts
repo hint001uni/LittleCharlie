@@ -21,10 +21,14 @@ test.describe('Shop, Sync/Reset, and GUI verification', () => {
     await page.getByPlaceholder('Direct URL #2 (paste link)').fill('https://www.woolworths.com.au/shop/productdetails/99999/huggies-ultra-dry-nappies');
     await page.getByRole('button', { name: 'Save Item', exact: true }).click();
 
-    // 2. Verify item card, notes, and both direct links (no stock counter)
+    // 2. Verify item card is collapsed by default, then click to expand and show links
     const itemCard = page.locator('.surface-card', { hasText: 'Huggies Ultra Dry Nappies' });
     await expect(itemCard).toBeVisible();
     await expect(itemCard).toContainText('Size 3 unisex box, grab on half-price special');
+    await expect(itemCard).toContainText('2 links');
+    await expect(itemCard.getByRole('link', { name: 'Open' })).toHaveCount(0);
+
+    await itemCard.getByRole('button', { name: /Huggies Ultra Dry Nappies/i }).click();
     await expect(itemCard).toContainText('Chemist Warehouse');
     await expect(itemCard).toContainText('Woolworths');
     await expect(itemCard.getByRole('link', { name: 'Open' })).toHaveCount(2);

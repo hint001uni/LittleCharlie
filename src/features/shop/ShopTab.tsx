@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, Link2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink, Link2, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { cleanProductUrl, parseProductFromUrl } from '@/domain/shopUrl';
 import type { ShopCategory, StoreListing } from '@/types/models';
@@ -51,6 +51,7 @@ export function ShopTab() {
 
   const [addingLinkForId, setAddingLinkForId] = useState<string | null>(null);
   const [searchingItemId, setSearchingItemId] = useState<string | null>(null);
+  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
   const [newLinkLabel, setNewLinkLabel] = useState('');
   const [newLinkUrl, setNewLinkUrl] = useState('');
 
@@ -287,244 +288,270 @@ export function ShopTab() {
               : item.productUrl
                 ? [{ id: 'primary', store: item.store || labelFromUrl(item.productUrl), productUrl: item.productUrl, currentPriceAud: 0 }]
                 : [];
+          const isExpanded = expandedItemId === item.id;
 
           return (
             <div key={item.id} className="surface-card rounded-2xl p-3.5 space-y-2.5">
-              {/* Top Row: Name + Category + Details */}
-              <div className="min-w-0 space-y-1">
+              {/* Top Row: Clickable Header (Name + Category + Link Count + Details) */}
+              <button
+                type="button"
+                onClick={() => setExpandedItemId((cur) => (cur === item.id ? null : item.id))}
+                aria-expanded={isExpanded}
+                className="w-full text-left min-w-0 space-y-1"
+              >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="font-semibold text-[14px]">{item.name}</div>
-                  <span
-                    className="px-2 py-0.5 rounded-lg text-[11px] font-medium shrink-0 surface-subtle"
-                    style={{ color: 'var(--muted)' }}
-                  >
-                    {CATEGORY_LABELS[item.category] ?? item.category}
-                  </span>
+                  <div className="font-semibold text-[14px] min-w-0">{item.name}</div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className="px-2 py-0.5 rounded-lg text-[11px] font-medium surface-subtle"
+                      style={{ color: 'var(--muted)' }}
+                    >
+                      {CATEGORY_LABELS[item.category] ?? item.category}
+                    </span>
+                    {links.length > 0 && (
+                      <span
+                        className="px-2 py-0.5 rounded-lg text-[11px] font-medium surface-subtle"
+                        style={{ color: 'var(--shop)' }}
+                      >
+                        {links.length} {links.length === 1 ? 'link' : 'links'}
+                      </span>
+                    )}
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4 shrink-0" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 shrink-0" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                    )}
+                  </div>
                 </div>
                 {item.notes && (
                   <div className="whitespace-pre-wrap leading-snug" style={{ color: 'var(--muted)' }}>
                     {item.notes}
                   </div>
                 )}
-              </div>
+              </button>
 
-              {/* Saved Direct Links */}
-              {links.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  {links.map((ls) => (
-                    <div key={ls.id} className="surface-subtle rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0 flex items-center gap-1.5">
-                        <Link2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted)' }} aria-hidden="true" />
-                        <span className="font-medium truncate">{ls.store}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {ls.productUrl && (
+              {/* Expanded Section: Saved Direct Links, Inline Forms, and Actions */}
+              {isExpanded && (
+                <div className="space-y-2.5 pt-1">
+                  {/* Saved Direct Links */}
+                  {links.length > 0 && (
+                    <div className="space-y-1.5">
+                      {links.map((ls) => (
+                        <div key={ls.id} className="surface-subtle rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <Link2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                            <span className="font-medium truncate">{ls.store}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {ls.productUrl && (
+                              <a
+                                href={cleanProductUrl(ls.productUrl)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2.5 py-1.5 rounded-lg surface-card font-semibold inline-flex items-center gap-1 min-h-[36px]"
+                                style={{ color: 'var(--shop)' }}
+                              >
+                                Open <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveLink(item.id, links, ls.id)}
+                              aria-label={`Remove ${ls.store} link`}
+                              className="p-2 rounded-lg surface-card min-h-[36px]"
+                              style={{ color: 'var(--muted)' }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Quick AU Store Search Links */}
+                  {searchingItemId === item.id && (
+                    <div className="surface-subtle rounded-xl p-2.5 space-y-2">
+                      <div style={{ color: 'var(--muted)' }}>Search AU stores for {item.name}:</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {AU_STORE_SEARCHES.map((s) => (
                           <a
-                            href={cleanProductUrl(ls.productUrl)}
+                            key={s.name}
+                            href={s.buildUrl(item.name)}
                             target="_blank"
                             rel="noreferrer"
-                            className="px-2.5 py-1.5 rounded-lg surface-card font-semibold inline-flex items-center gap-1 min-h-[36px]"
+                            className="px-2.5 py-1.5 rounded-lg surface-card font-medium inline-flex items-center gap-1 min-h-[40px]"
                             style={{ color: 'var(--shop)' }}
                           >
-                            Open <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            <span>{s.name}</span>
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                           </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveLink(item.id, links, ls.id)}
-                          aria-label={`Remove ${ls.store} link`}
-                          className="p-2 rounded-lg surface-card min-h-[36px]"
-                          style={{ color: 'var(--muted)' }}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
+                  )}
 
-              {/* Quick AU Store Search Links */}
-              {searchingItemId === item.id && (
-                <div className="surface-subtle rounded-xl p-2.5 space-y-2">
-                  <div style={{ color: 'var(--muted)' }}>Search AU stores for {item.name}:</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {AU_STORE_SEARCHES.map((s) => (
-                      <a
-                        key={s.name}
-                        href={s.buildUrl(item.name)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1.5 rounded-lg surface-card font-medium inline-flex items-center gap-1 min-h-[40px]"
-                        style={{ color: 'var(--shop)' }}
-                      >
-                        <span>{s.name}</span>
-                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Add Direct Link Form */}
-              {addingLinkForId === item.id && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleAddLinkToItem(item.id, links);
-                  }}
-                  className="surface-subtle rounded-xl p-2.5 space-y-2"
-                >
-                  <input
-                    required
-                    value={newLinkUrl}
-                    onChange={(e) => setNewLinkUrl(e.target.value)}
-                    onPaste={(e) => {
-                      const pasted = e.clipboardData.getData('text').trim();
-                      if (/^https?:\/\//i.test(pasted)) {
+                  {/* Add Direct Link Form */}
+                  {addingLinkForId === item.id && (
+                    <form
+                      onSubmit={(e) => {
                         e.preventDefault();
-                        const cleaned = cleanProductUrl(pasted);
-                        setNewLinkUrl(cleaned);
-                        if (!newLinkLabel.trim()) setNewLinkLabel(labelFromUrl(cleaned));
-                      }
-                    }}
-                    placeholder="Paste direct product URL..."
-                    className="w-full min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
-                  />
-                  <input
-                    value={newLinkLabel}
-                    onChange={(e) => setNewLinkLabel(e.target.value)}
-                    placeholder="Store / label (auto-filled from URL)"
-                    className="w-full min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]"
-                      style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
+                        void handleAddLinkToItem(item.id, links);
+                      }}
+                      className="surface-subtle rounded-xl p-2.5 space-y-2"
                     >
-                      Save Link
+                      <input
+                        required
+                        value={newLinkUrl}
+                        onChange={(e) => setNewLinkUrl(e.target.value)}
+                        onPaste={(e) => {
+                          const pasted = e.clipboardData.getData('text').trim();
+                          if (/^https?:\/\//i.test(pasted)) {
+                            e.preventDefault();
+                            const cleaned = cleanProductUrl(pasted);
+                            setNewLinkUrl(cleaned);
+                            if (!newLinkLabel.trim()) setNewLinkLabel(labelFromUrl(cleaned));
+                          }
+                        }}
+                        placeholder="Paste direct product URL..."
+                        className="w-full min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                      />
+                      <input
+                        value={newLinkLabel}
+                        onChange={(e) => setNewLinkLabel(e.target.value)}
+                        placeholder="Store / label (auto-filled from URL)"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]"
+                          style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
+                        >
+                          Save Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingLinkForId(null);
+                            setNewLinkLabel('');
+                            setNewLinkUrl('');
+                          }}
+                          className="btn-press px-3 py-2 rounded-lg surface-card min-h-[44px]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Edit Item Form */}
+                  {editingItem && editingItem.id === item.id && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!editingItem.name.trim()) return;
+                        await updateShopItem(item.id, {
+                          name: editingItem.name.trim(),
+                          category: editingItem.category,
+                          notes: editingItem.notes.trim() || undefined
+                        });
+                        setEditingItem(null);
+                      }}
+                      className="surface-subtle rounded-xl p-2.5 space-y-2"
+                    >
+                      <input
+                        required
+                        value={editingItem.name}
+                        onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
+                        placeholder="Item name"
+                        className="w-full px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                      />
+                      <select
+                        value={editingItem.category}
+                        onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value as ShopCategory })}
+                        aria-label="Item category"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
+                      >
+                        {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
+                          <option key={k} value={k}>{v}</option>
+                        ))}
+                      </select>
+                      <textarea
+                        rows={2}
+                        value={editingItem.notes}
+                        onChange={(e) => setEditingItem({ ...editingItem, notes: e.target.value })}
+                        placeholder="Details / notes (size, brand, target price, aisle...)"
+                        className="w-full px-2.5 py-2 rounded-lg surface-card text-[13px]"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]"
+                          style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingItem(null)}
+                          className="btn-press px-3 py-2 rounded-lg surface-card min-h-[44px]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Action Row */}
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setSearchingItemId((cur) => (cur === item.id ? null : item.id))}
+                      className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
+                    >
+                      <Search className="w-3.5 h-3.5" aria-hidden="true" /> Search
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setAddingLinkForId(null);
+                        setAddingLinkForId((cur) => (cur === item.id ? null : item.id));
                         setNewLinkLabel('');
                         setNewLinkUrl('');
                       }}
-                      className="btn-press px-3 py-2 rounded-lg surface-card min-h-[44px]"
+                      className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
                     >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Edit Item Form */}
-              {editingItem && editingItem.id === item.id && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!editingItem.name.trim()) return;
-                    await updateShopItem(item.id, {
-                      name: editingItem.name.trim(),
-                      category: editingItem.category,
-                      notes: editingItem.notes.trim() || undefined
-                    });
-                    setEditingItem(null);
-                  }}
-                  className="surface-subtle rounded-xl p-2.5 space-y-2"
-                >
-                  <input
-                    required
-                    value={editingItem.name}
-                    onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-                    placeholder="Item name"
-                    className="w-full px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
-                  />
-                  <select
-                    value={editingItem.category}
-                    onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value as ShopCategory })}
-                    aria-label="Item category"
-                    className="w-full min-w-0 px-2.5 py-2 rounded-lg surface-card min-h-[44px]"
-                  >
-                    {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
-                      <option key={k} value={k}>{v}</option>
-                    ))}
-                  </select>
-                  <textarea
-                    rows={2}
-                    value={editingItem.notes}
-                    onChange={(e) => setEditingItem({ ...editingItem, notes: e.target.value })}
-                    placeholder="Details / notes (size, brand, target price, aisle...)"
-                    className="w-full px-2.5 py-2 rounded-lg surface-card text-[13px]"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      className="btn-press flex-1 py-2 rounded-lg font-semibold min-h-[44px]"
-                      style={{ backgroundColor: 'var(--shop)', color: 'var(--shop-btn-fg)' }}
-                    >
-                      Save
+                      <Link2 className="w-3.5 h-3.5" aria-hidden="true" /> + Link
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditingItem(null)}
-                      className="btn-press px-3 py-2 rounded-lg surface-card min-h-[44px]"
+                      onClick={() =>
+                        setEditingItem((cur) =>
+                          cur?.id === item.id
+                            ? null
+                            : {
+                                id: item.id,
+                                name: item.name,
+                                category: item.category,
+                                notes: item.notes ?? ''
+                              }
+                        )
+                      }
+                      className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
                     >
-                      Cancel
+                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteShopItem(item.id)}
+                      className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]"
+                      style={{ color: 'var(--alert)' }}
+                    >
+                      Delete
                     </button>
                   </div>
-                </form>
+                </div>
               )}
-
-              {/* Action Row */}
-              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                <button
-                  type="button"
-                  onClick={() => setSearchingItemId((cur) => (cur === item.id ? null : item.id))}
-                  className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
-                >
-                  <Search className="w-3.5 h-3.5" aria-hidden="true" /> Search
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddingLinkForId((cur) => (cur === item.id ? null : item.id));
-                    setNewLinkLabel('');
-                    setNewLinkUrl('');
-                  }}
-                  className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
-                >
-                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" /> + Link
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEditingItem((cur) =>
-                      cur?.id === item.id
-                        ? null
-                        : {
-                            id: item.id,
-                            name: item.name,
-                            category: item.category,
-                            notes: item.notes ?? ''
-                          }
-                    )
-                  }
-                  className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium inline-flex items-center gap-1 min-h-[44px]"
-                >
-                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteShopItem(item.id)}
-                  className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]"
-                  style={{ color: 'var(--alert)' }}
-                >
-                  Delete
-                </button>
-              </div>
             </div>
           );
         })}
