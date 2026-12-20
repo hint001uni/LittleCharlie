@@ -1,67 +1,83 @@
 import { formatLocalTime } from './time';
 
-// Shows a static, always-accurate start-time notification on Android installed PWAs (never freezes like a ticking interval)
-export async function showActiveTimerNotification(params: {
-  tag: 'lc-active-sleep' | 'lc-active-feed';
+type TimerTag = 'lc-active-sleep' | 'lc-active-feed';
+
+const lastShownByTag: Partial<Record<TimerTag, string>> = {};
+const tagQueues: Partial<Record<TimerTag, Promise<void>>> = {};
+
+function enqueueForTag(tag: TimerTag, fn: () => Promise<void>): Promise<void> {
+  const prev = tagQueues[tag] ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  tagQueues[tag] = next;
+  return next;
+}
+
+// Shows a static, always-accurate start-time notification on Android/iOS installed PWAs
+// (mobile OS suspends PWA JS timers in the background, so a ticking HH:MM counter freezes)
+export function showActiveTimerNotification(params: {
+  tag: TimerTag;
   title: string;
   body: string;
+  timestampMs?: number;
 }): Promise<void> {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-  try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.getNotifications({ tag: params.tag });
-      for (const n of existing) n.close();
-      const iconUrl = new URL('icons/icon-192.png', reg.scope).href;
-      const badgeUrl = new URL('icons/badge-96.png', reg.scope).href;
-      await reg.showNotification(params.title, {
-        body: params.body,
-        tag: params.tag,
-        silent: true,
-        requireInteraction: true,
-        icon: iconUrl,
-        badge: badgeUrl
-      });
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return Promise.resolve();
+  const key = `${params.title}|${params.body}`;
+  if (lastShownByTag[params.tag] === key) return Promise.resolve();
+  lastShownByTag[params.tag] = key;
+
+  return enqueueForTag(params.tag, async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        const iconUrl = new URL('icons/icon-192.png', reg.scope).href;
+        const badgeUrl = new URL('icons/badge-96.png', reg.scope).href;
+        const options: NotificationOptions & { timestamp?: number } = {
+          body: params.body,
+          tag: params.tag,
+          silent: true,
+          requireInteraction: true,
+          icon: iconUrl,
+          badge: badgeUrl,
+          ...(params.timestampMs && Number.isFinite(params.timestampMs) ? { timestamp: params.timestampMs } : {})
+        };
+        await reg.showNotification(params.title, options);
+      }
+    } catch {
+      // Gracefully ignore on browsers that restrict persistent SW notifications
     }
-  } catch {
-    // Gracefully ignore on browsers that restrict persistent SW notifications
-  }
-}
-
-export async function clearActiveTimerNotification(tag: 'lc-active-sleep' | 'lc-active-feed'): Promise<void> {
-  if (!('serviceWorker' in navigator)) return;
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const list = await reg.getNotifications({ tag });
-    for (const n of list) n.close();
-  } catch {
-    // Ignore
-  }
-}
-
-function formatElapsedHm(elapsedSeconds: number): string {
-  const totalMins = Math.max(0, Math.floor(elapsedSeconds / 60));
-  const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
-  const mm = String(totalMins % 60).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-export function notifySleepStarted(_childName: string, startUtc: string, elapsedSeconds = 0) {
-  const started = formatLocalTime(startUtc);
-  const hm = formatElapsedHm(elapsedSeconds);
-  void showActiveTimerNotification({
-    tag: 'lc-active-sleep',
-    title: `Sleeping ${hm} · since ${started}`,
-    body: `Started ${started} · ${hm} elapsed`
   });
 }
 
-export function notifyNursingStarted(_childName: string, side: 'L' | 'R', startUtc: string, elapsedSeconds = 0) {
+export function clearActiveTimerNotification(tag: TimerTag): Promise<void> {
+  delete lastShownByTag[tag];
+  if (!('serviceWorker' in navigator)) return Promise.resolve();
+  return enqueueForTag(tag, async () => {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const list = await reg.getNotifications({ tag });
+      for (const n of list) n.close();
+    } catch {
+      // Ignore
+    }
+  });
+}
+
+export function notifySleepStarted(_childName: string, startUtc: string) {
   const started = formatLocalTime(startUtc);
-  const hm = formatElapsedHm(elapsedSeconds);
+  void showActiveTimerNotification({
+    tag: 'lc-active-sleep',
+    title: `Sleeping · since ${started}`,
+    body: 'Tap to open timer',
+    timestampMs: Date.parse(startUtc)
+  });
+}
+
+export function notifyNursingStarted(_childName: string, side: 'L' | 'R', startUtc: string) {
+  const started = formatLocalTime(startUtc);
   void showActiveTimerNotification({
     tag: 'lc-active-feed',
-    title: `Nursing (${side}) ${hm} · since ${started}`,
-    body: `Started ${started} · ${hm} elapsed`
+    title: `Nursing (${side}) · since ${started}`,
+    body: 'Tap to open timer',
+    timestampMs: Date.parse(startUtc)
   });
 }

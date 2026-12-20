@@ -11,7 +11,7 @@ import {
   toLocalDateTimeInput
 } from '@/domain/timers';
 import type { SleepLog } from '@/types/models';
-import { clearActiveTimerNotification, notifySleepStarted } from '@/domain/timerNotifications';
+import { clearActiveTimerNotification } from '@/domain/timerNotifications';
 
 interface SleepModalProps {
   open: boolean;
@@ -20,7 +20,7 @@ interface SleepModalProps {
 }
 
 export function SleepModal({ open, editing, onClose }: SleepModalProps) {
-  const { activeChild, sleeps, startSleep, pauseSleep, resumeSleep, discardSleep, saveSleep, updateSleep, deleteSleep, showToast } = useApp();
+  const { sleeps, startSleep, pauseSleep, resumeSleep, discardSleep, saveSleep, updateSleep, deleteSleep, showToast } = useApp();
 
   const activeSleep = editing ?? sleeps.find((s) => !s.endUtc) ?? null;
   const isEditingCompleted = Boolean(editing?.endUtc);
@@ -92,7 +92,6 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       await updateSleep(activeSleep.id, { startUtc: shiftedIso, kind: inferred });
     } else {
       await startSleep(inferred, shiftedIso);
-      if (activeChild) notifySleepStarted(activeChild.name, shiftedIso);
     }
   }
 
@@ -113,13 +112,11 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       const startIso = startEdited ? (fromLocalDateTimeInput(startStr) ?? new Date().toISOString()) : new Date().toISOString();
       setStartStr(toLocalDateTimeInput(startIso));
       await startSleep(kind, startIso);
-      if (activeChild) notifySleepStarted(activeChild.name, startIso);
     } else if (isRunning) {
       await pauseSleep(activeSleep.id);
       setEndStr(toLocalDateTimeInput(new Date().toISOString()));
     } else if (isPaused) {
       await resumeSleep(activeSleep.id);
-      if (activeChild) notifySleepStarted(activeChild.name, activeSleep.startUtc);
     }
   }
 

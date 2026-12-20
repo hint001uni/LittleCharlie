@@ -13,7 +13,7 @@ import {
 } from '@/db/sync';
 import { getChildAgeInfo, getLocalDateKey, formatLocalTime } from '@/domain/time';
 import { predictSchedule } from '@/domain/predictions';
-import { getNursingSideSeconds, getNursingTotalSeconds, getSleepElapsedSeconds, inferSleepKindByTime } from '@/domain/timers';
+import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
 import { clearActiveTimerNotification, notifyNursingStarted, notifySleepStarted } from '@/domain/timerNotifications';
 import { cancelPushReminder, schedulePushReminder, sendPartnerTimerPush } from '@/sync/push';
 import type {
@@ -126,7 +126,7 @@ interface AppContextValue {
   toggleVaccine: (scheduleKey: string) => Promise<void>;
   // Shop
   addShopItem: (item: Omit<TrackedItem, 'id' | 'householdId' | 'updatedAt'>) => Promise<void>;
-  updateShopItem: (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits'>>) => Promise<void>;
+  updateShopItem: (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings'>>) => Promise<void>;
   restockShopItem: (item: TrackedItem, qty?: number, unitPrice?: number) => Promise<void>;
   updateShopItemPrice: (id: string, newPriceAud: number, listingId?: string) => Promise<void>;
   addStoreListing: (itemId: string, store: string, priceAud: number, productUrl?: string) => Promise<void>;
@@ -325,36 +325,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [cloudAuth.signedIn, settings.householdId, reloadAll]);
 
-  // Keep active Sleep / Nursing notification HH:MM elapsed duration in sync across both phones
+  // Keep active Sleep / Nursing notification in sync with current timer state
   useEffect(() => {
     const activeSleep = sleeps.find((s) => !s.endUtc && !s.pausedAtUtc);
     const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast' && f.activeSide);
 
-    if (!activeSleep) void clearActiveTimerNotification('lc-active-sleep');
-    if (!activeNursing) void clearActiveTimerNotification('lc-active-feed');
-    if (!activeSleep && !activeNursing) return;
+    if (activeSleep) {
+      notifySleepStarted('', activeSleep.startUtc);
+    } else {
+      void clearActiveTimerNotification('lc-active-sleep');
+    }
 
-    const refresh = () => {
-      if (activeSleep) {
-        notifySleepStarted('', activeSleep.startUtc, getSleepElapsedSeconds(activeSleep));
-      }
-      if (activeNursing?.activeSide) {
-        notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc, getNursingTotalSeconds(activeNursing));
-      }
-    };
-
-    // Fire immediately so a sleep/nursing started on the partner phone shows here right away
-    refresh();
-
-    const id = window.setInterval(refresh, 60000);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') refresh();
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVis);
-    };
+    if (activeNursing?.activeSide) {
+      notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc);
+    } else {
+      void clearActiveTimerNotification('lc-active-feed');
+    }
   }, [sleeps, feeds]);
 
   const activeChild = childrenList.find((c) => c.id === settings.activeChildId) ?? childrenList[0] ?? null;
@@ -480,8 +466,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void sendPartnerTimerPush({
         householdId: settings.householdId,
         id: `sleep-start-${record.id}`,
-        title: `Sleeping 00:00 · since ${started}`,
-        body: `Started ${started} · 00:00 elapsed`
+        title: `Sleeping · since ${started}`,
+        body: 'Tap to open timer'
       });
     }
     return record;
@@ -537,6 +523,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const nextSleeps = sleeps.map((s) => (s.id === id ? updated : s));
     setSleeps(nextSleeps);
     await bumpSync('sleeps', id, 'upsert', updated);
+    if (cloudAuth.signedIn && !existing.endUtc) {
+      const totalMins = Math.max(
+        1,
+        Math.round((Date.parse(finalEnd) - Date.parse(updated.startUtc)) / 60000 - (updated.pausedTotalSeconds || 0) / 60)
+      );
+      const durLabel = totalMins >= 60 ? `${Math.floor(totalMins / 60)}h ${totalMins % 60}m` : `${totalMins}m`;
+      void sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `sleep-end-${id}`,
+        title: `Sleep ended (${durLabel})`,
+        body: `Ended at ${formatLocalTime(finalEnd)}`
+      });
+    }
     if (activeChild) {
       const age = getChildAgeInfo(activeChild);
       const pred = predictSchedule({ ageMonths: age.correctedMonths, sleeps: nextSleeps, feeds });
@@ -561,7 +560,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSleeps((prev) => prev.map((s) => (s.id === id ? existing : s)));
       await bumpSync('sleeps', id, 'upsert', existing);
     });
-  }, [activeChild, sleeps, feeds, settings.householdId, bumpSync, showToast]);
+  }, [activeChild, sleeps, feeds, settings.householdId, cloudAuth.signedIn, bumpSync, showToast]);
 
   const stopSleep = useCallback(async (id: string) => {
     await saveSleep(id);
@@ -630,8 +629,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         void sendPartnerTimerPush({
           householdId: settings.householdId,
           id: `feed-start-${record.id}`,
-          title: `Nursing (${side}) 00:00 · since ${started}`,
-          body: `Started ${started} · 00:00 elapsed`
+          title: `Nursing (${side}) · since ${started}`,
+          body: 'Tap to open timer'
         });
       }
       return record;
@@ -680,12 +679,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.feeds.put(updated);
     setFeeds((prev) => prev.map((f) => (f.id === id ? updated : f)));
     await bumpSync('feeds', id, 'upsert', updated);
+    if (cloudAuth.signedIn && !existing.endUtc) {
+      const totalMins = Math.max(1, Math.round((finalLeft + finalRight) / 60));
+      const durLabel = totalMins >= 60 ? `${Math.floor(totalMins / 60)}h ${totalMins % 60}m` : `${totalMins}m`;
+      void sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `feed-end-${id}`,
+        title: `Nursing ended (${durLabel})`,
+        body: `Ended at ${formatLocalTime(updated.endUtc ?? now)}`
+      });
+    }
     showToast('Nursing saved', async () => {
       await db.feeds.put(existing);
       setFeeds((prev) => prev.map((f) => (f.id === id ? existing : f)));
       await bumpSync('feeds', id, 'upsert', existing);
     });
-  }, [feeds, bumpSync, showToast]);
+  }, [feeds, settings.householdId, cloudAuth.signedIn, bumpSync, showToast]);
 
   const discardFeed = useCallback(async (id: string) => {
     await db.feeds.delete(id);
@@ -1132,7 +1141,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Merged into ${existing.name}`);
   }, [shopItems, bumpSync, showToast]);
 
-  const updateShopItem = useCallback(async (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits'>>) => {
+  const updateShopItem = useCallback(async (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings'>>) => {
     const existing = shopItems.find((s) => s.id === id) ?? (await db.shopItems.get(id));
     if (!existing) return;
     const updated: TrackedItem = { ...existing, ...patch, updatedAt: new Date().toISOString() };

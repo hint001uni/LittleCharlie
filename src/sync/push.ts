@@ -221,8 +221,20 @@ export async function sendPartnerTimerPush(params: {
       title: params.title,
       body: params.body
     });
-    // Trigger immediate delivery instead of waiting for the 5-minute cron
-    void client.functions.invoke('send-push', { body: { mode: 'cron' } });
+    let excludeEndpoint: string | undefined;
+    if (isPushSupported()) {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        excludeEndpoint = sub?.endpoint;
+      } catch {
+        // Ignore if SW subscription lookup fails
+      }
+    }
+    // Trigger immediate delivery to partner devices (excluding this originating phone)
+    void client.functions.invoke('send-push', {
+      body: { mode: 'cron', ...(excludeEndpoint ? { excludeEndpoint } : {}) }
+    });
   } catch {
     // Offline-first: never block local logging
   }

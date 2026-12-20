@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
   const admin = createClient(supabaseUrl, serviceKey);
 
-  let body: { mode?: string; householdId?: string } = {};
+  let body: { mode?: string; householdId?: string; excludeEndpoint?: string } = {};
   try {
     body = await req.json();
   } catch {
@@ -140,18 +140,27 @@ Deno.serve(async (req) => {
       .eq('household_id', rem.household_id);
 
     for (const sub of (subs ?? []) as PushSubRow[]) {
+      if (rem.category === 'partnerUpdates' && body.excludeEndpoint && sub.endpoint === body.excludeEndpoint) {
+        continue;
+      }
       const enabled = sub.prefs?.[rem.category] ?? true;
       if (!enabled) continue;
       if (!rem.urgent && isInQuietHours(sub.timezone, sub.quiet_start, sub.quiet_end)) {
         continue;
       }
+      const tag =
+        rem.category === 'partnerUpdates' && /^Sleep/i.test(rem.title)
+          ? 'lc-active-sleep'
+          : rem.category === 'partnerUpdates' && /^Nursing/i.test(rem.title)
+            ? 'lc-active-feed'
+            : `lc-${rem.category}`;
       try {
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify({
             title: rem.title,
             body: rem.body,
-            tag: `lc-${rem.category}`
+            tag
           })
         );
         dispatched++;
