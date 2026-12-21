@@ -5,36 +5,72 @@ interface TimerNotificationPluginApi {
   showTimer(options: { tag: string; title: string; body: string; startMs: number }): Promise<void>;
   clearTimer(options: { tag: string }): Promise<void>;
   updateWidgetSummary(options: { summary: string }): Promise<void>;
-  consumePendingAction(): Promise<{ action: string | null }>;
+  consumePendingActions(): Promise<{ actions?: Array<{ action: string; timestampMs?: number }> }>;
   addListener(
     eventName: 'timerAction',
-    listenerFunc: (data: { action: string }) => void
+    listenerFunc: (data: { action: string; timestampMs?: number }) => void
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
 export type NativeTimerAction = 'start_sleep' | 'stop_sleep' | 'start_feed' | 'stop_feed' | 'switch_feed';
+
+export interface NativeTimerActionEvent {
+  action: NativeTimerAction;
+  timestampMs?: number;
+}
 
 export function updateNativeWidgetSummary(summary: string): void {
   if (!Capacitor.isNativePlatform()) return;
   void NativeTimerNotification.updateWidgetSummary({ summary }).catch(() => {});
 }
 
-export function subscribeNativeTimerActions(onAction: (action: NativeTimerAction) => void): () => void {
+export function subscribeNativeTimerActions(
+  onAction: (event: NativeTimerActionEvent) => Promise<void> | void
+): () => void {
   if (!Capacitor.isNativePlatform()) return () => {};
   let disposed = false;
   let removeHandle: (() => Promise<void>) | null = null;
+  let chain = Promise.resolve();
 
-  void NativeTimerNotification.consumePendingAction()
-    .then(({ action }) => {
-      if (!disposed && action) {
-        onAction(action as NativeTimerAction);
+  const enqueue = (ev: NativeTimerActionEvent) => {
+    chain = chain.then(async () => {
+      if (!disposed) {
+        await onAction(ev);
       }
-    })
-    .catch(() => {});
+    }).catch(() => {});
+  };
 
-  void NativeTimerNotification.addListener('timerAction', ({ action }) => {
-    if (!disposed && action) {
-      onAction(action as NativeTimerAction);
+  const drainPending = () => {
+    void NativeTimerNotification.consumePendingActions()
+      .then(({ actions }) => {
+        if (disposed || !Array.isArray(actions)) return;
+        for (const item of actions) {
+          if (item?.action) {
+            enqueue({
+              action: item.action as NativeTimerAction,
+              timestampMs: typeof item.timestampMs === 'number' ? item.timestampMs : undefined
+            });
+          }
+        }
+      })
+      .catch(() => {});
+  };
+
+  drainPending();
+
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      drainPending();
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+
+  void NativeTimerNotification.addListener('timerAction', (data) => {
+    if (!disposed && data?.action) {
+      enqueue({
+        action: data.action as NativeTimerAction,
+        timestampMs: typeof data.timestampMs === 'number' ? data.timestampMs : undefined
+      });
     }
   })
     .then((handle) => {
@@ -48,6 +84,7 @@ export function subscribeNativeTimerActions(onAction: (action: NativeTimerAction
 
   return () => {
     disposed = true;
+    document.removeEventListener('visibilitychange', onVisibility);
     if (removeHandle) void removeHandle();
   };
 }

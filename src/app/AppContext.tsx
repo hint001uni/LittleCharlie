@@ -21,7 +21,7 @@ import {
   notifySleepStarted,
   subscribeNativeTimerActions,
   updateNativeWidgetSummary,
-  type NativeTimerAction
+  type NativeTimerActionEvent
 } from '@/domain/timerNotifications';
 import {
   cancelPushReminder,
@@ -639,11 +639,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [sleeps, bumpSync]);
 
   // --- Feeding lifecycle (Dual L/R Nursing + Bottle) ---
-  const toggleNursingSide = useCallback(async (side: 'L' | 'R') => {
+  const toggleNursingSide = useCallback(async (side: 'L' | 'R', atUtc?: string) => {
     if (!activeChild) return undefined;
-    const now = new Date().toISOString();
+    const now = atUtc ?? new Date().toISOString();
     const nowMs = Date.parse(now);
-    const active = feeds.find((f) => !f.endUtc && f.mode === 'breast');
+    const active =
+      feeds.find((f) => !f.endUtc && f.mode === 'breast') ??
+      (await db.feeds.toArray()).find((f) => !f.endUtc && f.mode === 'breast');
 
     if (!active) {
       const record: FeedLog = {
@@ -770,32 +772,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   // Handle Android lock-screen notification action buttons & Home Screen widget taps.
-  // Keep handler in a ref so we subscribe ONCE after ready (never re-consuming on sleeps/feeds changes).
-  const nativeActionHandlerRef = useRef<(action: NativeTimerAction) => void>(() => {});
-  nativeActionHandlerRef.current = (action: NativeTimerAction) => {
-    const activeSleep = sleeps.find((s) => !s.endUtc);
-    const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast');
+  // Keep handler in a ref so we subscribe ONCE after ready, and read latest DB state sequentially
+  // so multi-tap queued actions (e.g. start_sleep then stop_sleep while closed) replay accurately.
+  const nativeActionHandlerRef = useRef<(ev: NativeTimerActionEvent) => Promise<void>>(async () => {});
+  nativeActionHandlerRef.current = async ({ action, timestampMs }: NativeTimerActionEvent) => {
+    const tsIso = timestampMs && Number.isFinite(timestampMs) ? new Date(timestampMs).toISOString() : undefined;
+    const allSleeps = await db.sleeps.toArray();
+    const allFeeds = await db.feeds.toArray();
+    const activeSleep = allSleeps.find((s) => !s.endUtc);
+    const activeNursing = allFeeds.find((f) => !f.endUtc && f.mode === 'breast');
+
     if (action === 'start_sleep') {
-      if (!activeSleep) void startSleep();
+      if (!activeSleep) await startSleep(undefined, tsIso);
     } else if (action === 'stop_sleep') {
-      if (activeSleep) void stopSleep(activeSleep.id);
+      if (activeSleep) await saveSleep(activeSleep.id, tsIso ? { endUtc: tsIso } : undefined);
     } else if (action === 'start_feed') {
-      if (!activeNursing) void toggleNursingSide('L');
+      if (!activeNursing) await toggleNursingSide('L', tsIso);
     } else if (action === 'stop_feed') {
-      if (activeNursing) void saveNursingFeed(activeNursing.id);
+      if (activeNursing) await saveNursingFeed(activeNursing.id, tsIso ? { endUtc: tsIso } : undefined);
     } else if (action === 'switch_feed') {
       if (activeNursing) {
         const nextSide = activeNursing.activeSide === 'L' ? 'R' : 'L';
-        void toggleNursingSide(nextSide);
+        await toggleNursingSide(nextSide, tsIso);
       }
     }
   };
 
   useEffect(() => {
     if (!ready) return;
-    return subscribeNativeTimerActions((action) => {
-      nativeActionHandlerRef.current(action);
-    });
+    return subscribeNativeTimerActions((ev) => nativeActionHandlerRef.current(ev));
   }, [ready]);
 
   const logBottleFeed = useCallback(async (mode: 'formula' | 'expressed', amountMl: number, startUtc?: string, notes?: string) => {

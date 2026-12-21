@@ -28,11 +28,28 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
         updateAllWidgets(ctx);
     }
 
+    public static long getActiveStartMs(Context ctx, long fallbackMs) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        long saved = prefs.getLong(KEY_START_MS, 0L);
+        return saved > 0L ? saved : fallbackMs;
+    }
+
+    public static String toggleNursingTitleSide(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String cur = prefs.getString(KEY_TITLE, "Nursing (L)");
+        if (cur != null && cur.contains("(L)")) {
+            return cur.replace("(L)", "(R)");
+        }
+        if (cur != null && cur.contains("(R)")) {
+            return cur.replace("(R)", "(L)");
+        }
+        return "Nursing (R)";
+    }
+
     public static void clearActiveTimerForTag(Context ctx, String tag) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String currentTag = prefs.getString(KEY_ACTIVE_TAG, "");
         if (tag != null && !tag.equals(currentTag)) {
-            // Do NOT wipe an active Sleep widget when clearing Nursing (or vice versa)
             return;
         }
         prefs.edit()
@@ -68,9 +85,9 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
         String activeTag = prefs.getString(KEY_ACTIVE_TAG, "");
         String title = prefs.getString(KEY_TITLE, "LittleCharlie");
         long startMs = prefs.getLong(KEY_START_MS, 0L);
-        String summary = prefs.getString(KEY_SUMMARY, "No active timer · Tap to track");
+        String summary = prefs.getString(KEY_SUMMARY, "No active timer · Tap to open");
         if (summary == null || summary.isEmpty()) {
-            summary = "No active timer · Tap to track";
+            summary = "No active timer · Tap to open";
         }
 
         boolean isSleepActive = "lc-active-sleep".equals(activeTag) && startMs > 0L;
@@ -99,8 +116,11 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
 
             views.setTextViewText(R.id.btn_widget_sleep, "Stop Sleep");
+            views.setInt(R.id.btn_widget_sleep, "setBackgroundResource", R.drawable.widget_btn_stop);
             leftBtnIntent.setAction(TimerActionReceiver.ACTION_STOP_SLEEP);
-            views.setTextViewText(R.id.btn_widget_feed, "Nurse");
+
+            views.setTextViewText(R.id.btn_widget_feed, "Start Nurse");
+            views.setInt(R.id.btn_widget_feed, "setBackgroundResource", R.drawable.widget_btn_idle);
             rightBtnIntent.setAction(TimerActionReceiver.ACTION_START_FEED);
         } else if (isFeedActive) {
             views.setTextViewText(R.id.widget_status, title);
@@ -111,8 +131,11 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
 
             views.setTextViewText(R.id.btn_widget_sleep, "Switch Side");
+            views.setInt(R.id.btn_widget_sleep, "setBackgroundResource", R.drawable.widget_btn_idle);
             leftBtnIntent.setAction(TimerActionReceiver.ACTION_SWITCH_FEED);
+
             views.setTextViewText(R.id.btn_widget_feed, "Stop Nurse");
+            views.setInt(R.id.btn_widget_feed, "setBackgroundResource", R.drawable.widget_btn_stop);
             rightBtnIntent.setAction(TimerActionReceiver.ACTION_STOP_FEED);
         } else {
             views.setTextViewText(R.id.widget_status, "LittleCharlie");
@@ -122,8 +145,11 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
 
             views.setTextViewText(R.id.btn_widget_sleep, "Start Sleep");
+            views.setInt(R.id.btn_widget_sleep, "setBackgroundResource", R.drawable.widget_btn_idle);
             leftBtnIntent.setAction(TimerActionReceiver.ACTION_START_SLEEP);
+
             views.setTextViewText(R.id.btn_widget_feed, "Start Nurse");
+            views.setInt(R.id.btn_widget_feed, "setBackgroundResource", R.drawable.widget_btn_idle);
             rightBtnIntent.setAction(TimerActionReceiver.ACTION_START_FEED);
         }
 

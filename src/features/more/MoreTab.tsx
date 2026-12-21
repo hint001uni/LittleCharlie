@@ -13,7 +13,7 @@ import {
 } from '@/sync/push';
 import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/types/models';
 
-const APP_VERSION = '1.6';
+const APP_VERSION = '1.7';
 const ANDROID_APK_URL = 'https://github.com/hint001uni/LittleCharlie/releases/download/android-latest/LittleCharlie.apk';
 
 export function MoreTab() {

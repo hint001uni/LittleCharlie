@@ -13,18 +13,21 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.firebase.messaging.FirebaseMessaging;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "TimerNotification")
 public class TimerNotificationPlugin extends Plugin {
     private static final String CHANNEL_ID = "lc_active_timers";
     private static final String PENDING_PREFS = "lc_pending_actions";
-    private static final String KEY_PENDING_ACTION = "action";
+    private static final String KEY_PENDING_QUEUE = "queue_v2";
     private static final int SLEEP_NOTIF_ID = 1001;
     private static final int FEED_NOTIF_ID = 1002;
     private static final int REQ_POST_NOTIF = 4001;
@@ -36,16 +39,26 @@ public class TimerNotificationPlugin extends Plugin {
         activeInstance = this;
     }
 
-    public static void storePendingAction(Context ctx, String action) {
+    public static synchronized void enqueuePendingAction(Context ctx, String action, long timestampMs) {
         SharedPreferences prefs = ctx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
-        prefs.edit().putString(KEY_PENDING_ACTION, action).apply();
+        try {
+            JSONArray queue = new JSONArray(prefs.getString(KEY_PENDING_QUEUE, "[]"));
+            JSONObject item = new JSONObject();
+            item.put("action", action);
+            item.put("timestampMs", timestampMs);
+            queue.put(item);
+            prefs.edit().putString(KEY_PENDING_QUEUE, queue.toString()).apply();
+        } catch (Exception ignored) {
+            // Ignore serialization errors
+        }
     }
 
-    public static boolean dispatchActionIfLoaded(String action) {
+    public static boolean dispatchActionIfLoaded(String action, long timestampMs) {
         TimerNotificationPlugin inst = activeInstance;
         if (inst != null && inst.hasListeners("timerAction")) {
             JSObject data = new JSObject();
             data.put("action", action);
+            data.put("timestampMs", timestampMs);
             inst.notifyListeners("timerAction", data, false);
             return true;
         }
@@ -155,14 +168,21 @@ public class TimerNotificationPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void consumePendingAction(PluginCall call) {
+    public void consumePendingActions(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
-        String action = prefs.getString(KEY_PENDING_ACTION, null);
-        if (action != null) {
-            prefs.edit().remove(KEY_PENDING_ACTION).apply();
+        String raw = prefs.getString(KEY_PENDING_QUEUE, "[]");
+        prefs.edit().remove(KEY_PENDING_QUEUE).apply();
+        JSArray out = new JSArray();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                out.put(arr.getJSONObject(i));
+            }
+        } catch (Exception ignored) {
+            // Ignore
         }
         JSObject ret = new JSObject();
-        ret.put("action", action);
+        ret.put("actions", out);
         call.resolve(ret);
     }
 
