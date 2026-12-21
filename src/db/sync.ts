@@ -86,6 +86,16 @@ async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number;
   const BATCH_SIZE = 100;
   let flushed = 0;
 
+  // Map each compacted key to all rawPending IDs so each succeeded batch is deleted immediately
+  const idsByKey = new Map<string, number[]>();
+  for (const r of rawPending) {
+    if (typeof r.id !== 'number') continue;
+    const key = `${r.table}:${r.recordId}`;
+    const list = idsByKey.get(key) ?? [];
+    list.push(r.id);
+    idsByKey.set(key, list);
+  }
+
   for (let i = 0; i < compacted.length; i += BATCH_SIZE) {
     const batch = compacted.slice(i, i + BATCH_SIZE);
     const rows = batch.map((item) => ({
@@ -99,18 +109,45 @@ async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number;
 
     const { error } = await client.from('sync_records').upsert(rows);
     if (error) break;
-    flushed += batch.length;
-  }
 
-  if (flushed === compacted.length && rawPending.length > 0) {
-    const flushedIds = rawPending.map((r) => r.id).filter((id): id is number => typeof id === 'number');
-    if (flushedIds.length > 0) {
-      await db.syncQueue.bulkDelete(flushedIds);
+    const batchQueueIds: number[] = [];
+    for (const item of batch) {
+      const ids = idsByKey.get(`${item.table}:${item.recordId}`);
+      if (ids) batchQueueIds.push(...ids);
     }
+    if (batchQueueIds.length > 0) {
+      await db.syncQueue.bulkDelete(batchQueueIds);
+    }
+    flushed += batch.length;
   }
 
   const remaining = await db.syncQueue.count();
   return { flushed, remaining, mode: 'supabase' };
+}
+
+function getLastPullCursor(householdId: string): string | undefined {
+  try {
+    return localStorage.getItem(`lc_last_pull_${householdId}`) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function setLastPullCursor(householdId: string, iso: string): void {
+  try {
+    localStorage.setItem(`lc_last_pull_${householdId}`, iso);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function isIncomingStale(existing: unknown, incomingUpdatedAt?: string): boolean {
+  if (!existing || !incomingUpdatedAt) return false;
+  const existingUpdatedAt = (existing as { updatedAt?: string })?.updatedAt;
+  if (!existingUpdatedAt) return false;
+  const exMs = Date.parse(existingUpdatedAt);
+  const inMs = Date.parse(incomingUpdatedAt);
+  return Number.isFinite(exMs) && Number.isFinite(inMs) && exMs > inMs;
 }
 
 export async function pullFromSupabase(householdId: string, sinceUtc?: string): Promise<number> {
@@ -119,33 +156,95 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
   const { data: sess } = await client.auth.getSession();
   if (!sess.session) return 0;
 
-  let query = client.from('sync_records').select('*').eq('household_id', householdId);
-  if (sinceUtc) query = query.gt('updated_at', sinceUtc);
+  const cursor = sinceUtc ?? getLastPullCursor(householdId);
+  const PAGE_SIZE = 1000;
+  const allRows: Array<{
+    record_type: string;
+    payload?: { id?: string; updatedAt?: string };
+    deleted?: boolean;
+    updated_at?: string;
+  }> = [];
 
-  const { data, error } = await query;
-  if (error || !data) return 0;
+  for (let offset = 0; offset < 50_000; offset += PAGE_SIZE) {
+    let query = client
+      .from('sync_records')
+      .select('*')
+      .eq('household_id', householdId)
+      .order('updated_at', { ascending: true })
+      .range(offset, offset + PAGE_SIZE - 1);
+    if (cursor) query = query.gt('updated_at', cursor);
+
+    const { data, error } = await query;
+    if (error || !data) return 0;
+    allRows.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
+
+  if (allRows.length === 0) return 0;
 
   let applied = 0;
+  let maxUpdatedAt = cursor;
   const pendingKeys = new Set((await db.syncQueue.toArray()).map((q) => `${q.table}:${q.recordId}`));
-  await db.transaction('rw', db.tables, async () => {
-    for (const row of data) {
-      const table = db.tables.find((t) => t.name === row.record_type);
-      if (!table || table.name === 'syncQueue') continue;
-      if (row.payload?.id && pendingKeys.has(`${table.name}:${row.payload.id}`)) continue;
-      if (row.deleted && row.payload?.id) {
-        await table.delete(row.payload.id);
-      } else if (row.payload) {
-        if (table.name === 'photos' && row.payload.id) {
-          const existing = (await table.get(row.payload.id)) as { blob?: Blob } | undefined;
-          await table.put(existing?.blob ? { ...row.payload, blob: existing.blob } : row.payload);
-        } else {
-          await table.put(row.payload);
+  const affectedTableNames = new Set(
+    allRows.map((r) => r.record_type).filter((t) => Boolean(t) && t !== 'syncQueue')
+  );
+  const targetTables = db.tables.filter((t) => affectedTableNames.has(t.name));
+
+  if (targetTables.length > 0) {
+    await db.transaction('rw', targetTables, async () => {
+      for (const row of allRows) {
+        if (row.updated_at && (!maxUpdatedAt || row.updated_at > maxUpdatedAt)) {
+          maxUpdatedAt = row.updated_at;
+        }
+        const table = targetTables.find((t) => t.name === row.record_type);
+        if (!table) continue;
+        const recordId = row.payload?.id;
+        if (recordId && pendingKeys.has(`${table.name}:${recordId}`)) continue;
+        if (row.deleted && recordId) {
+          await table.delete(recordId);
+          applied++;
+        } else if (row.payload) {
+          const existing = recordId ? await table.get(recordId) : undefined;
+          if (isIncomingStale(existing, row.payload.updatedAt ?? row.updated_at)) continue;
+          if (table.name === 'photos' && recordId) {
+            const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
+            await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
+          } else {
+            await table.put(row.payload);
+          }
+          applied++;
         }
       }
-      applied++;
-    }
-  });
+    });
+  }
+
+  if (maxUpdatedAt) {
+    setLastPullCursor(householdId, maxUpdatedAt);
+  }
   return applied;
+}
+
+export async function enqueueAllLocalForSync(): Promise<void> {
+  const now = new Date().toISOString();
+  const queueItems: SyncQueueItem[] = [];
+  for (const table of db.tables) {
+    if (table.name === 'syncQueue') continue;
+    const rows = await table.toArray();
+    for (const row of rows as Array<{ id?: string; blob?: Blob }>) {
+      if (!row?.id) continue;
+      const payload = table.name === 'photos' ? { ...row, blob: undefined } : row;
+      queueItems.push({
+        table: table.name,
+        recordId: row.id,
+        operation: 'upsert',
+        payload,
+        createdAtUtc: now
+      });
+    }
+  }
+  if (queueItems.length > 0) {
+    await db.syncQueue.bulkAdd(queueItems);
+  }
 }
 
 export async function wipeHouseholdCloud(householdId: string): Promise<{ ok: boolean; error?: string }> {
@@ -173,17 +272,39 @@ export async function subscribeToHouseholdRealtime(householdId: string, onRemote
       'postgres_changes',
       { event: '*', schema: 'public', table: 'sync_records', filter: `household_id=eq.${householdId}` },
       async (change) => {
-        const row = change.new as { record_type?: string; payload?: { id?: string }; deleted?: boolean } | null;
+        const row = change.new as {
+          record_type?: string;
+          payload?: { id?: string; updatedAt?: string };
+          deleted?: boolean;
+          updated_at?: string;
+        } | null;
         if (!row?.record_type || !row.payload) return;
         const table = db.tables.find((t) => t.name === row.record_type);
         if (!table || table.name === 'syncQueue') return;
-        if (row.deleted && row.payload.id) {
-          await table.delete(row.payload.id);
-        } else if (table.name === 'photos' && row.payload.id) {
-          const existing = (await table.get(row.payload.id)) as { blob?: Blob } | undefined;
-          await table.put(existing?.blob ? { ...row.payload, blob: existing.blob } : row.payload);
+        const recordId = row.payload.id;
+        if (recordId) {
+          const pending = await db.syncQueue
+            .where('table')
+            .equals(table.name)
+            .filter((q) => q.recordId === recordId)
+            .count();
+          if (pending > 0) return;
+        }
+        if (row.deleted && recordId) {
+          await table.delete(recordId);
         } else {
-          await table.put(row.payload);
+          const existing = recordId ? await table.get(recordId) : undefined;
+          if (isIncomingStale(existing, row.payload.updatedAt ?? row.updated_at)) return;
+          if (table.name === 'photos' && recordId) {
+            const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
+            await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
+          } else {
+            await table.put(row.payload);
+          }
+        }
+        if (row.updated_at) {
+          const prev = getLastPullCursor(householdId);
+          if (!prev || row.updated_at > prev) setLastPullCursor(householdId, row.updated_at);
         }
         onRemoteUpdate();
       }

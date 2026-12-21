@@ -89,7 +89,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     const inferred = inferSleepKindByTime(shiftedIso);
     setKind(inferred);
     if (activeSleep) {
-      await updateSleep(activeSleep.id, { startUtc: shiftedIso, kind: inferred });
+      await updateSleep(activeSleep.id, { startUtc: shiftedIso, kind: inferred, pausedTotalSeconds: 0 });
     } else {
       await startSleep(inferred, shiftedIso);
     }
@@ -137,9 +137,11 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       return;
     }
     if (activeSleep) {
+      const rawEnd = isPaused ? (endEdited ? parsedEnd : (activeSleep.pausedAtUtc ?? parsedEnd)) : nowIso;
+      const safeEnd = Date.parse(rawEnd) >= Date.parse(parsedStart) ? rawEnd : parsedStart;
       await saveSleep(activeSleep.id, {
         startUtc: parsedStart,
-        endUtc: isPaused ? (endEdited ? parsedEnd : (activeSleep.pausedAtUtc ?? parsedEnd)) : nowIso,
+        endUtc: safeEnd,
         kind,
         notes: notes.trim() || undefined
       });

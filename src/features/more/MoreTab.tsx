@@ -17,7 +17,7 @@ import {
 } from '@/domain/timerNotifications';
 import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/types/models';
 
-const APP_VERSION = '1.8';
+const APP_VERSION = '1.9';
 const ANDROID_APK_URL = 'https://github.com/hint001uni/LittleCharlie/releases/download/android-latest/LittleCharlie.apk';
 
 export function MoreTab() {

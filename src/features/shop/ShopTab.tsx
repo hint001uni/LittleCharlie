@@ -128,7 +128,10 @@ export function ShopTab() {
 
   async function handleRemoveLink(itemId: string, existingListings: StoreListing[], listingId: string) {
     const next = existingListings.filter((l) => l.id !== listingId);
-    await updateShopItem(itemId, { listings: next });
+    await updateShopItem(itemId, {
+      listings: next,
+      ...(listingId === 'primary' || next.length === 0 ? { productUrl: '' } : {})
+    });
   }
 
   return (

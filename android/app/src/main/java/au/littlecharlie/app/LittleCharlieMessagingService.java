@@ -82,14 +82,14 @@ public class LittleCharlieMessagingService extends FirebaseMessagingService {
         if (launchIntent != null) {
             launchIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         }
-        int notifId = Math.abs(tag.hashCode()) + 2000;
+        int notifId = ((tag.hashCode() & 0x7fffffff) % 10000) + 4000;
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent contentIntent = launchIntent != null
             ? PendingIntent.getActivity(this, notifId, launchIntent, piFlags)
             : null;
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, ALERTS_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_littlecharlie)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)

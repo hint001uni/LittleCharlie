@@ -4,24 +4,30 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
 
+const isCapacitorBuild = process.env.CAPACITOR_BUILD === '1';
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['manifest.webmanifest', 'push-sw.js'],
-      manifest: false,
-      workbox: {
-        importScripts: ['push-sw.js'],
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
-      }
-    })
+    ...(!isCapacitorBuild
+      ? [
+          VitePWA({
+            registerType: 'autoUpdate',
+            includeAssets: ['manifest.webmanifest', 'push-sw.js'],
+            manifest: false,
+            workbox: {
+              importScripts: ['push-sw.js'],
+              cleanupOutdatedCaches: true,
+              clientsClaim: true,
+              skipWaiting: true,
+              globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
+              maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
+            }
+          })
+        ]
+      : [])
   ],
   resolve: {
     alias: {

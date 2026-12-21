@@ -42,6 +42,14 @@ public class TimerNotificationPlugin extends Plugin {
         activeInstance = this;
     }
 
+    @Override
+    protected void handleOnDestroy() {
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
+        super.handleOnDestroy();
+    }
+
     public static synchronized void enqueuePendingAction(Context ctx, String action, long timestampMs) {
         SharedPreferences prefs = ctx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
         try {
@@ -95,6 +103,9 @@ public class TimerNotificationPlugin extends Plugin {
         String body,
         long startMs
     ) {
+        // Always update the Home Screen widget first even if notification permission is denied
+        LittleCharlieWidgetProvider.setActiveTimer(ctx, tag, title, startMs);
+
         ensureChannel(ctx);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
@@ -113,7 +124,7 @@ public class TimerNotificationPlugin extends Plugin {
             : null;
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_littlecharlie)
             .setContentTitle(title)
             .setContentText(body)
             .setWhen(startMs)
@@ -155,7 +166,6 @@ public class TimerNotificationPlugin extends Plugin {
         }
 
         NotificationManagerCompat.from(ctx).notify(notificationIdForTag(tag), builder.build());
-        LittleCharlieWidgetProvider.setActiveTimer(ctx, tag, title, startMs);
     }
 
     public static void clearActiveTimerNotification(Context ctx, String tag) {
@@ -172,9 +182,12 @@ public class TimerNotificationPlugin extends Plugin {
 
     @PluginMethod
     public void consumePendingActions(PluginCall call) {
-        SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
-        String raw = prefs.getString(KEY_PENDING_QUEUE, "[]");
-        prefs.edit().remove(KEY_PENDING_QUEUE).apply();
+        String raw;
+        synchronized (TimerNotificationPlugin.class) {
+            SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+            raw = prefs.getString(KEY_PENDING_QUEUE, "[]");
+            prefs.edit().remove(KEY_PENDING_QUEUE).apply();
+        }
         JSArray out = new JSArray();
         try {
             JSONArray arr = new JSONArray(raw);

@@ -25,8 +25,18 @@ export function cleanProductUrl(rawUrl: string): string {
   if (secondProto > 8 && /^https?:\/\//i.test(trimmed.slice(secondProto))) {
     trimmed = trimmed.slice(0, secondProto);
   }
+  // Reject explicit non-http(s) schemes (e.g. javascript:, data:, file:)
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+    return '';
+  }
   try {
-    const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    if (!parsed.hostname || !parsed.hostname.includes('.')) {
+      return '';
+    }
     // Canonicalise Amazon AU product URLs to clean /dp/ASIN
     if (parsed.hostname.includes('amazon.com.au')) {
       const asin = parsed.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/i);
@@ -44,7 +54,7 @@ export function cleanProductUrl(rawUrl: string): string {
     parsed.hash = '';
     return parsed.toString();
   } catch {
-    return trimmed;
+    return '';
   }
 }
 

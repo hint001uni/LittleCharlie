@@ -357,7 +357,7 @@ export function TrackTab() {
               const curve = getReferenceCurve(growthMetric, activeChild.sex, maxM);
               const maxVal = Math.max(...curve.map((c) => c.p85)) * 1.1;
               const toX = (m: number) => 28 + (m / maxM) * 276;
-              const toY = (v: number) => 122 - (v / maxVal) * 105;
+              const toY = (v: number) => Math.max(6, Math.min(122, 122 - (v / maxVal) * 105));
               const pts = (key: 'p15' | 'p50' | 'p85') => curve.map((c) => `${toX(c.ageMonths).toFixed(1)},${toY(c[key]).toFixed(1)}`).join(' ');
               const valOf = (g: typeof sortedGrowths[number]) =>
                 growthMetric === 'weight' ? g.weightKg : growthMetric === 'length' ? g.lengthCm : g.headCm;
@@ -369,7 +369,10 @@ export function TrackTab() {
                   <text x="28" y="135" fill="var(--muted)" fontSize="11">Birth</text>
                   <text x="275" y="135" fill="var(--muted)" fontSize="11">{maxM}m</text>
                   {sortedGrowths
-                    .filter((g) => valOf(g) !== undefined)
+                    .filter((g) => {
+                      const val = valOf(g);
+                      return typeof val === 'number' && Number.isFinite(val) && val > 0;
+                    })
                     .map((g) => {
                       const gMonths = getChildAgeInfo(activeChild, new Date(`${g.date}T00:00:00Z`)).correctedMonths;
                       return (
@@ -386,12 +389,18 @@ export function TrackTab() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!wKg && !lCm && !hCm) return;
+              const parsedW = wKg ? Number(wKg) : undefined;
+              const parsedL = lCm ? Number(lCm) : undefined;
+              const parsedH = hCm ? Number(hCm) : undefined;
+              const weightKg = parsedW && Number.isFinite(parsedW) && parsedW > 0 ? parsedW : undefined;
+              const lengthCm = parsedL && Number.isFinite(parsedL) && parsedL > 0 ? parsedL : undefined;
+              const headCm = parsedH && Number.isFinite(parsedH) && parsedH > 0 ? parsedH : undefined;
+              if (!weightKg && !lengthCm && !headCm) return;
               await addGrowth({
                 date: growthDate || getLocalDateKey(),
-                weightKg: wKg ? Number(wKg) : undefined,
-                lengthCm: lCm ? Number(lCm) : undefined,
-                headCm: hCm ? Number(hCm) : undefined
+                weightKg,
+                lengthCm,
+                headCm
               });
               setWKg('');
               setLCm('');
@@ -404,9 +413,9 @@ export function TrackTab() {
               <input type="date" value={growthDate} onChange={(e) => setGrowthDate(e.target.value)} aria-label="Measurement date" className="px-2.5 py-1.5 rounded-xl surface-subtle tabular min-h-[40px]" />
             </div>
             <div className="grid grid-cols-3 gap-2 tabular">
-              <input type="number" step="0.01" value={wKg} onChange={(e) => setWKg(e.target.value)} placeholder="Weight kg" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
-              <input type="number" step="0.1" value={lCm} onChange={(e) => setLCm(e.target.value)} placeholder="Length cm" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
-              <input type="number" step="0.1" value={hCm} onChange={(e) => setHCm(e.target.value)} placeholder="Head cm" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
+              <input type="number" min="0.5" max="40" step="0.01" value={wKg} onChange={(e) => setWKg(e.target.value)} placeholder="Weight kg" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
+              <input type="number" min="20" max="150" step="0.1" value={lCm} onChange={(e) => setLCm(e.target.value)} placeholder="Length cm" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
+              <input type="number" min="20" max="70" step="0.1" value={hCm} onChange={(e) => setHCm(e.target.value)} placeholder="Head cm" className="min-w-0 px-2.5 py-2.5 rounded-xl surface-subtle min-h-[44px]" />
             </div>
             <button type="submit" className="btn-press w-full py-3 rounded-full font-bold min-h-[46px]" style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}>
               Save Growth Record

@@ -21,6 +21,10 @@ export function splitSleepByLocalDate(sleep: SleepLog, fallbackEndIso?: string):
     return [];
   }
 
+  const totalWallMs = endMs - startMs;
+  const pausedMs = Math.max(0, Math.min(totalWallMs, (sleep.pausedTotalSeconds ?? 0) * 1000));
+  const activeRatio = totalWallMs > 0 ? (totalWallMs - pausedMs) / totalWallMs : 1;
+
   const segments: SleepDaySegment[] = [];
   let cursorMs = startMs;
   let guard = 0;
@@ -39,7 +43,7 @@ export function splitSleepByLocalDate(sleep: SleepLog, fallbackEndIso?: string):
           return e.getHours() * 60 + e.getMinutes() + e.getSeconds() / 60;
         })();
 
-    const durationMins = Math.max(0, Math.round((segEndMs - cursorMs) / 60000));
+    const durationMins = Math.max(0, Math.round(((segEndMs - cursorMs) * activeRatio) / 60000));
     segments.push({
       sleep,
       dateKey: getLocalDateKey(new Date(cursorMs).toISOString()),

@@ -137,7 +137,7 @@ function isInQuietHours(timezone: string, quietStart: string, quietEnd: string):
       timeZone: timezone || 'Australia/Adelaide',
       hour: '2-digit',
       minute: '2-digit',
-      hour12: false
+      hourCycle: 'h23'
     }).formatToParts(now);
     const hh = Number(parts.find((p) => p.type === 'hour')?.value ?? '12');
     const mm = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
@@ -177,6 +177,29 @@ Deno.serve(async (req) => {
 
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
   const admin = createClient(supabaseUrl, serviceKey);
+
+  // Verify caller is either the Supabase service/cron caller or an authenticated household user
+  const authHeader = req.headers.get('Authorization') ?? '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const cronSecret = Deno.env.get('CRON_SECRET');
+  const cronHeader = req.headers.get('X-Cron-Secret');
+  let authorized = false;
+  if (bearer && bearer === serviceKey) {
+    authorized = true;
+  } else if (cronSecret && cronHeader && cronHeader === cronSecret) {
+    authorized = true;
+  } else if (bearer) {
+    const { data: userData, error: authErr } = await admin.auth.getUser(bearer);
+    if (!authErr && userData?.user) {
+      authorized = true;
+    }
+  }
+  if (!authorized) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    });
+  }
 
   let firebaseSa: FirebaseServiceAccount | null = null;
   let fcmAccessToken: string | null = null;
@@ -298,6 +321,8 @@ Deno.serve(async (req) => {
       .select('*')
       .eq('household_id', rem.household_id);
 
+    let attempted = 0;
+    let sentForRem = 0;
     for (const sub of (subs ?? []) as PushSubRow[]) {
       if (rem.category === 'partnerUpdates' && body.excludeEndpoint && sub.endpoint === body.excludeEndpoint) {
         continue;
@@ -323,6 +348,7 @@ Deno.serve(async (req) => {
         action === 'timer_start'
           ? String(Number.isFinite(Date.parse(rem.due_at)) ? Date.parse(rem.due_at) : Date.now())
           : undefined;
+      attempted++;
       const ok = await dispatchToSub(sub, {
         title: rem.title,
         body: rem.body,
@@ -330,7 +356,15 @@ Deno.serve(async (req) => {
         action,
         startMs
       });
-      if (ok) dispatched++;
+      if (ok) {
+        dispatched++;
+        sentForRem++;
+      }
+    }
+
+    // Release claim for retry on the next cron if all deliveries transiently failed
+    if (attempted > 0 && sentForRem === 0) {
+      await admin.from('push_reminders').update({ sent_at: null }).eq('id', rem.id);
     }
   }
 

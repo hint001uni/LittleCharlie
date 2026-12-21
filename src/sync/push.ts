@@ -216,6 +216,52 @@ export async function unsubscribeFromWebPush(): Promise<void> {
   }
 }
 
+export async function syncNativeFcmTokenIfChanged(params: {
+  householdId: string;
+  prefs: PushPreferences;
+  quietStart: string;
+  quietEnd: string;
+}): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    const client = await getSupabaseClient();
+    if (!client) return;
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return;
+    const { token } = await NativeTimerNotification.getFcmToken();
+    if (!token) return;
+    const prevEndpoint = getStoredFcmEndpoint();
+    const nextEndpoint = `fcm:${token}`;
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Australia/Adelaide';
+    const { error } = await client.from('push_subscriptions').upsert(
+      {
+        endpoint: nextEndpoint,
+        household_id: params.householdId,
+        p256dh: 'fcm',
+        auth: 'fcm',
+        prefs: params.prefs,
+        timezone,
+        quiet_start: params.quietStart,
+        quiet_end: params.quietEnd,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'endpoint' }
+    );
+    if (!error) {
+      if (prevEndpoint && prevEndpoint !== nextEndpoint) {
+        await client.from('push_subscriptions').delete().eq('endpoint', prevEndpoint);
+      }
+      try {
+        localStorage.setItem(FCM_TOKEN_STORAGE_KEY, token);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  } catch {
+    // Best effort
+  }
+}
+
 export async function syncPushPreferences(params: {
   householdId: string;
   prefs: PushPreferences;

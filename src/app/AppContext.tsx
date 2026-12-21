@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { db, exportAllDataJson, getPhotosForEpisode, getStorageQuotaInfo, importAllDataJson, queueSync } from '@/db/database';
 import { DEFAULT_SETTINGS, seedDemoData } from '@/db/seedData';
 import {
+  enqueueAllLocalForSync,
   flushSyncQueue,
   getCloudAuthState,
   isCloudConfigured,
@@ -31,7 +32,8 @@ import {
   getPushStatus,
   schedulePushReminder,
   sendPartnerTimerPush,
-  subscribeToWebPush
+  subscribeToWebPush,
+  syncNativeFcmTokenIfChanged
 } from '@/sync/push';
 import type {
   AppSettings,
@@ -106,7 +108,7 @@ interface AppContextValue {
   discardSleep: (id: string) => Promise<void>;
   saveSleep: (id: string, patch?: Partial<Pick<SleepLog, 'startUtc' | 'endUtc' | 'kind' | 'notes'>>) => Promise<void>;
   stopSleep: (id: string) => Promise<void>;
-  updateSleep: (id: string, patch: Partial<Pick<SleepLog, 'kind' | 'startUtc' | 'endUtc' | 'notes'>>) => Promise<void>;
+  updateSleep: (id: string, patch: Partial<Pick<SleepLog, 'kind' | 'startUtc' | 'endUtc' | 'notes' | 'pausedTotalSeconds'>>) => Promise<void>;
   deleteSleep: (id: string) => Promise<void>;
   nudgeSleepStart: (id: string, deltaMinutes: number) => Promise<void>;
   // Feeding lifecycle (dual L/R nursing + bottle)
@@ -143,7 +145,7 @@ interface AppContextValue {
   toggleVaccine: (scheduleKey: string) => Promise<void>;
   // Shop
   addShopItem: (item: Omit<TrackedItem, 'id' | 'householdId' | 'updatedAt'>) => Promise<void>;
-  updateShopItem: (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings' | 'notes'>>) => Promise<void>;
+  updateShopItem: (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings' | 'notes' | 'productUrl'>>) => Promise<void>;
   restockShopItem: (item: TrackedItem, qty?: number, unitPrice?: number) => Promise<void>;
   updateShopItemPrice: (id: string, newPriceAud: number, listingId?: string) => Promise<void>;
   addStoreListing: (itemId: string, store: string, priceAud: number, productUrl?: string) => Promise<void>;
@@ -606,7 +608,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await saveSleep(id);
   }, [saveSleep]);
 
-  const updateSleep = useCallback(async (id: string, patch: Partial<Pick<SleepLog, 'kind' | 'startUtc' | 'endUtc' | 'notes'>>) => {
+  const updateSleep = useCallback(async (id: string, patch: Partial<Pick<SleepLog, 'kind' | 'startUtc' | 'endUtc' | 'notes' | 'pausedTotalSeconds'>>) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
     if (!existing) return;
     const updated: SleepLog = { ...existing, ...patch, updatedAt: new Date().toISOString() };
@@ -700,7 +702,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setFeeds((prev) => prev.map((f) => (f.id === active.id ? updated : f)));
     await bumpSync('feeds', active.id, 'upsert', updated);
     return updated;
-  }, [activeChild, feeds, bumpSync]);
+  }, [activeChild, feeds, settings.householdId, cloudAuth.signedIn, bumpSync]);
 
   const saveNursingFeed = useCallback(async (id: string, patch?: Partial<Pick<FeedLog, 'startUtc' | 'endUtc' | 'notes'>>) => {
     const existing = feeds.find((f) => f.id === id) ?? (await db.feeds.get(id));
@@ -748,19 +750,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast('Feeding timer reset');
   }, [bumpSync, showToast]);
 
-  // Auto-prompt & register native Android FCM notifications once signed into Cloud Sync
+  // Auto-prompt & keep native Android FCM token in sync with Supabase (handles rotation & re-registration)
   useEffect(() => {
     if (!cloudAuth.signedIn || !Capacitor.isNativePlatform()) return;
     let cancelled = false;
     void (async () => {
       const status = await getPushStatus();
-      if (cancelled || status.subscribed) return;
-      await subscribeToWebPush({
+      if (cancelled) return;
+      const params = {
         householdId: settings.householdId,
         prefs: settings.pushPrefs ?? DEFAULT_PUSH_PREFS,
         quietStart: settings.alertRules.quietHoursStart ?? '21:00',
         quietEnd: settings.alertRules.quietHoursEnd ?? '07:00'
-      });
+      };
+      if (!status.subscribed) {
+        await subscribeToWebPush(params);
+      } else {
+        await syncNativeFcmTokenIfChanged(params);
+      }
     })();
     return () => {
       cancelled = true;
@@ -1017,8 +1024,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [sicknesses, bumpSync, showToast]);
 
   const deleteSicknessEpisode = useCallback(async (id: string) => {
-    await db.sicknesses.delete(id);
+    const childTemps = await db.temperatures.where('episodeId').equals(id).toArray();
+    const childPhotos = await db.photos.where('episodeId').equals(id).toArray();
+    await db.transaction('rw', [db.sicknesses, db.temperatures, db.photos], async () => {
+      await db.sicknesses.delete(id);
+      await db.temperatures.where('episodeId').equals(id).delete();
+      await db.photos.where('episodeId').equals(id).delete();
+    });
     setSicknesses((prev) => prev.filter((s) => s.id !== id));
+    setTemperatures((prev) => prev.filter((t) => t.episodeId !== id));
+    for (const t of childTemps) await bumpSync('temperatures', t.id, 'delete');
+    for (const p of childPhotos) await bumpSync('photos', p.id, 'delete');
     await bumpSync('sicknesses', id, 'delete');
     showToast('Episode deleted');
   }, [bumpSync, showToast]);
@@ -1268,7 +1284,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Merged into ${existing.name}`);
   }, [shopItems, bumpSync, showToast]);
 
-  const updateShopItem = useCallback(async (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings' | 'notes'>>) => {
+  const updateShopItem = useCallback(async (id: string, patch: Partial<Pick<TrackedItem, 'name' | 'category' | 'baselinePriceAud' | 'packUnits' | 'stockCount' | 'lowStockThreshold' | 'listings' | 'notes' | 'productUrl'>>) => {
     const existing = shopItems.find((s) => s.id === id) ?? (await db.shopItems.get(id));
     if (!existing) return;
     const updated: TrackedItem = { ...existing, ...patch, updatedAt: new Date().toISOString() };
@@ -1426,8 +1442,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         exportBackup: exportAllDataJson,
         importBackup: async (json: string) => {
           await importAllDataJson(json);
+          if (cloudAuth.signedIn) {
+            await enqueueAllLocalForSync();
+            const res = await flushSyncQueue(settings.householdId);
+            setPendingSyncCount(res.remaining);
+          }
           await reloadAll();
-          showToast('Backup restored');
+          showToast(cloudAuth.signedIn ? 'Backup restored & synced' : 'Backup restored');
         },
         triggerSync
       }}

@@ -525,6 +525,8 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
               <div className="flex gap-2">
                 <input
                   type="number"
+                  min="34"
+                  max="43"
                   step="0.1"
                   value={tempInput}
                   onChange={(e) => setTempInput(e.target.value)}
@@ -533,7 +535,11 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                 />
                 <button
                   type="button"
-                  onClick={() => void addTemperature(Number(tempInput) || 37.5, selectedEpisode.id)}
+                  onClick={() => {
+                    const parsed = Number(tempInput);
+                    if (!Number.isFinite(parsed) || parsed < 34 || parsed > 43) return;
+                    void addTemperature(parsed, selectedEpisode.id);
+                  }}
                   className="btn-press flex-1 py-2 rounded-xl font-semibold min-h-[44px]"
                   style={{ backgroundColor: 'var(--alert-bg)', color: 'var(--alert)' }}
                 >
