@@ -13,17 +13,42 @@ import android.widget.RemoteViews;
 
 public class LittleCharlieWidgetProvider extends AppWidgetProvider {
     private static final String PREFS = "lc_widget_state";
-    private static final String KEY_ACTIVE = "active";
+    private static final String KEY_ACTIVE_TAG = "activeTag";
     private static final String KEY_TITLE = "title";
     private static final String KEY_START_MS = "startMs";
+    private static final String KEY_SUMMARY = "summary";
 
-    public static void saveStateAndUpdate(Context ctx, boolean active, String title, long startMs) {
+    public static void setActiveTimer(Context ctx, String tag, String title, long startMs) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         prefs.edit()
-            .putBoolean(KEY_ACTIVE, active)
-            .putString(KEY_TITLE, title != null ? title : "")
+            .putString(KEY_ACTIVE_TAG, tag != null ? tag : "lc-active-sleep")
+            .putString(KEY_TITLE, title != null ? title : "Timer running")
             .putLong(KEY_START_MS, startMs)
             .apply();
+        updateAllWidgets(ctx);
+    }
+
+    public static void clearActiveTimerForTag(Context ctx, String tag) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String currentTag = prefs.getString(KEY_ACTIVE_TAG, "");
+        if (tag != null && !tag.equals(currentTag)) {
+            // Do NOT wipe an active Sleep widget when clearing Nursing (or vice versa)
+            return;
+        }
+        prefs.edit()
+            .putString(KEY_ACTIVE_TAG, "")
+            .putString(KEY_TITLE, "LittleCharlie")
+            .putLong(KEY_START_MS, 0L)
+            .apply();
+        updateAllWidgets(ctx);
+    }
+
+    public static void saveSummary(Context ctx, String summary) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String prev = prefs.getString(KEY_SUMMARY, "");
+        String next = summary != null ? summary : "";
+        if (next.equals(prev)) return;
+        prefs.edit().putString(KEY_SUMMARY, next).apply();
         updateAllWidgets(ctx);
     }
 
@@ -40,9 +65,17 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
 
     private static void updateWidget(Context ctx, AppWidgetManager mgr, int appWidgetId) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        boolean active = prefs.getBoolean(KEY_ACTIVE, false);
+        String activeTag = prefs.getString(KEY_ACTIVE_TAG, "");
         String title = prefs.getString(KEY_TITLE, "LittleCharlie");
-        long startMs = prefs.getLong(KEY_START_MS, System.currentTimeMillis());
+        long startMs = prefs.getLong(KEY_START_MS, 0L);
+        String summary = prefs.getString(KEY_SUMMARY, "No active timer · Tap to track");
+        if (summary == null || summary.isEmpty()) {
+            summary = "No active timer · Tap to track";
+        }
+
+        boolean isSleepActive = "lc-active-sleep".equals(activeTag) && startMs > 0L;
+        boolean isFeedActive = "lc-active-feed".equals(activeTag) && startMs > 0L;
+        boolean isActive = isSleepActive || isFeedActive;
 
         RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.widget_littlecharlie);
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
@@ -54,33 +87,54 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             views.setOnClickPendingIntent(R.id.widget_root, openPi);
         }
 
-        Intent sleepIntent = new Intent(ctx, TimerActionReceiver.class);
-        sleepIntent.setAction(TimerActionReceiver.ACTION_QUICK_SLEEP);
-        views.setOnClickPendingIntent(
-            R.id.btn_widget_sleep,
-            PendingIntent.getBroadcast(ctx, 3001, sleepIntent, piFlags)
-        );
+        Intent leftBtnIntent = new Intent(ctx, TimerActionReceiver.class);
+        Intent rightBtnIntent = new Intent(ctx, TimerActionReceiver.class);
 
-        Intent feedIntent = new Intent(ctx, TimerActionReceiver.class);
-        feedIntent.setAction(TimerActionReceiver.ACTION_QUICK_FEED);
-        views.setOnClickPendingIntent(
-            R.id.btn_widget_feed,
-            PendingIntent.getBroadcast(ctx, 3002, feedIntent, piFlags)
-        );
-
-        if (active) {
+        if (isSleepActive) {
             views.setTextViewText(R.id.widget_status, title);
             long elapsed = Math.max(0L, System.currentTimeMillis() - startMs);
-            long base = SystemClock.elapsedRealtime() - elapsed;
-            views.setChronometer(R.id.widget_chronometer, base, null, true);
+            views.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime() - elapsed, null, true);
             views.setViewVisibility(R.id.widget_chronometer, View.VISIBLE);
-            views.setViewVisibility(R.id.widget_idle_hint, View.GONE);
+            views.setTextViewText(R.id.widget_idle_hint, summary);
+            views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
+
+            views.setTextViewText(R.id.btn_widget_sleep, "Stop Sleep");
+            leftBtnIntent.setAction(TimerActionReceiver.ACTION_STOP_SLEEP);
+            views.setTextViewText(R.id.btn_widget_feed, "Nurse");
+            rightBtnIntent.setAction(TimerActionReceiver.ACTION_START_FEED);
+        } else if (isFeedActive) {
+            views.setTextViewText(R.id.widget_status, title);
+            long elapsed = Math.max(0L, System.currentTimeMillis() - startMs);
+            views.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime() - elapsed, null, true);
+            views.setViewVisibility(R.id.widget_chronometer, View.VISIBLE);
+            views.setTextViewText(R.id.widget_idle_hint, summary);
+            views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
+
+            views.setTextViewText(R.id.btn_widget_sleep, "Switch Side");
+            leftBtnIntent.setAction(TimerActionReceiver.ACTION_SWITCH_FEED);
+            views.setTextViewText(R.id.btn_widget_feed, "Stop Nurse");
+            rightBtnIntent.setAction(TimerActionReceiver.ACTION_STOP_FEED);
         } else {
             views.setTextViewText(R.id.widget_status, "LittleCharlie");
             views.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime(), null, false);
             views.setViewVisibility(R.id.widget_chronometer, View.GONE);
+            views.setTextViewText(R.id.widget_idle_hint, summary);
             views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
+
+            views.setTextViewText(R.id.btn_widget_sleep, "Start Sleep");
+            leftBtnIntent.setAction(TimerActionReceiver.ACTION_START_SLEEP);
+            views.setTextViewText(R.id.btn_widget_feed, "Start Nurse");
+            rightBtnIntent.setAction(TimerActionReceiver.ACTION_START_FEED);
         }
+
+        views.setOnClickPendingIntent(
+            R.id.btn_widget_sleep,
+            PendingIntent.getBroadcast(ctx, isActive ? 3011 : 3001, leftBtnIntent, piFlags)
+        );
+        views.setOnClickPendingIntent(
+            R.id.btn_widget_feed,
+            PendingIntent.getBroadcast(ctx, isActive ? 3012 : 3002, rightBtnIntent, piFlags)
+        );
 
         mgr.updateAppWidget(appWidgetId, views);
     }

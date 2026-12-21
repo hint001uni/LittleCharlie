@@ -4,6 +4,7 @@ import { formatLocalTime } from './time';
 interface TimerNotificationPluginApi {
   showTimer(options: { tag: string; title: string; body: string; startMs: number }): Promise<void>;
   clearTimer(options: { tag: string }): Promise<void>;
+  updateWidgetSummary(options: { summary: string }): Promise<void>;
   consumePendingAction(): Promise<{ action: string | null }>;
   addListener(
     eventName: 'timerAction',
@@ -11,7 +12,12 @@ interface TimerNotificationPluginApi {
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
-export type NativeTimerAction = 'stop_sleep' | 'stop_feed' | 'switch_feed' | 'quick_sleep' | 'quick_feed';
+export type NativeTimerAction = 'start_sleep' | 'stop_sleep' | 'start_feed' | 'stop_feed' | 'switch_feed';
+
+export function updateNativeWidgetSummary(summary: string): void {
+  if (!Capacitor.isNativePlatform()) return;
+  void NativeTimerNotification.updateWidgetSummary({ summary }).catch(() => {});
+}
 
 export function subscribeNativeTimerActions(onAction: (action: NativeTimerAction) => void): () => void {
   if (!Capacitor.isNativePlatform()) return () => {};

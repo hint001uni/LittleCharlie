@@ -41,13 +41,15 @@ public class TimerNotificationPlugin extends Plugin {
         prefs.edit().putString(KEY_PENDING_ACTION, action).apply();
     }
 
-    public static void dispatchPendingActionIfLoaded(String action) {
+    public static boolean dispatchActionIfLoaded(String action) {
         TimerNotificationPlugin inst = activeInstance;
-        if (inst != null) {
+        if (inst != null && inst.hasListeners("timerAction")) {
             JSObject data = new JSObject();
             data.put("action", action);
-            inst.notifyListeners("timerAction", data, true);
+            inst.notifyListeners("timerAction", data, false);
+            return true;
         }
+        return false;
     }
 
     private static int notificationIdForTag(String tag) {
@@ -137,12 +139,19 @@ public class TimerNotificationPlugin extends Plugin {
         }
 
         NotificationManagerCompat.from(ctx).notify(notificationIdForTag(tag), builder.build());
-        LittleCharlieWidgetProvider.saveStateAndUpdate(ctx, true, title, startMs);
+        LittleCharlieWidgetProvider.setActiveTimer(ctx, tag, title, startMs);
     }
 
     public static void clearActiveTimerNotification(Context ctx, String tag) {
         NotificationManagerCompat.from(ctx).cancel(notificationIdForTag(tag));
-        LittleCharlieWidgetProvider.saveStateAndUpdate(ctx, false, "LittleCharlie", 0L);
+        LittleCharlieWidgetProvider.clearActiveTimerForTag(ctx, tag);
+    }
+
+    @PluginMethod
+    public void updateWidgetSummary(PluginCall call) {
+        String summary = call.getString("summary", "");
+        LittleCharlieWidgetProvider.saveSummary(getContext(), summary);
+        call.resolve();
     }
 
     @PluginMethod

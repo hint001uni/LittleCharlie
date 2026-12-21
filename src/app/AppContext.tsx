@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { db, exportAllDataJson, getPhotosForEpisode, getStorageQuotaInfo, importAllDataJson, queueSync } from '@/db/database';
 import { DEFAULT_SETTINGS, seedDemoData } from '@/db/seedData';
 import {
@@ -19,7 +19,9 @@ import {
   clearActiveTimerNotification,
   notifyNursingStarted,
   notifySleepStarted,
-  subscribeNativeTimerActions
+  subscribeNativeTimerActions,
+  updateNativeWidgetSummary,
+  type NativeTimerAction
 } from '@/domain/timerNotifications';
 import {
   cancelPushReminder,
@@ -359,6 +361,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     } else {
       void clearActiveTimerNotification('lc-active-feed');
+    }
+
+    // Keep Android Home Screen widget last-event summary fresh
+    if (Capacitor.isNativePlatform()) {
+      const lastEndedSleep = sleeps
+        .filter((s) => Boolean(s.endUtc))
+        .sort((a, b) => Date.parse(b.endUtc ?? b.startUtc) - Date.parse(a.endUtc ?? a.startUtc))[0];
+      const lastFeed = feeds
+        .filter((f) => Boolean(f.endUtc) || f.mode !== 'breast')
+        .sort((a, b) => Date.parse(b.endUtc ?? b.startUtc) - Date.parse(a.endUtc ?? a.startUtc))[0];
+      const parts: string[] = [];
+      if (lastEndedSleep) parts.push(`Last sleep ${formatLocalTime(lastEndedSleep.endUtc ?? lastEndedSleep.startUtc)}`);
+      if (lastFeed) parts.push(`Last feed ${formatLocalTime(lastFeed.endUtc ?? lastFeed.startUtc)}`);
+      updateNativeWidgetSummary(parts.length > 0 ? parts.join(' · ') : 'No active timer · Tap to track');
     }
   }, [sleeps, feeds]);
 
@@ -753,27 +769,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settings.alertRules.quietHoursEnd
   ]);
 
-  // Handle Android lock-screen notification action buttons & Home Screen widget taps
-  useEffect(() => {
-    return subscribeNativeTimerActions((action) => {
-      const activeSleep = sleeps.find((s) => !s.endUtc);
-      const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast');
-      if (action === 'stop_sleep' && activeSleep) {
-        void stopSleep(activeSleep.id);
-      } else if (action === 'stop_feed' && activeNursing) {
-        void saveNursingFeed(activeNursing.id);
-      } else if (action === 'switch_feed' && activeNursing) {
+  // Handle Android lock-screen notification action buttons & Home Screen widget taps.
+  // Keep handler in a ref so we subscribe ONCE after ready (never re-consuming on sleeps/feeds changes).
+  const nativeActionHandlerRef = useRef<(action: NativeTimerAction) => void>(() => {});
+  nativeActionHandlerRef.current = (action: NativeTimerAction) => {
+    const activeSleep = sleeps.find((s) => !s.endUtc);
+    const activeNursing = feeds.find((f) => !f.endUtc && f.mode === 'breast');
+    if (action === 'start_sleep') {
+      if (!activeSleep) void startSleep();
+    } else if (action === 'stop_sleep') {
+      if (activeSleep) void stopSleep(activeSleep.id);
+    } else if (action === 'start_feed') {
+      if (!activeNursing) void toggleNursingSide('L');
+    } else if (action === 'stop_feed') {
+      if (activeNursing) void saveNursingFeed(activeNursing.id);
+    } else if (action === 'switch_feed') {
+      if (activeNursing) {
         const nextSide = activeNursing.activeSide === 'L' ? 'R' : 'L';
         void toggleNursingSide(nextSide);
-      } else if (action === 'quick_sleep') {
-        if (activeSleep) void stopSleep(activeSleep.id);
-        else void startSleep();
-      } else if (action === 'quick_feed') {
-        if (activeNursing) void saveNursingFeed(activeNursing.id);
-        else void toggleNursingSide('L');
       }
+    }
+  };
+
+  useEffect(() => {
+    if (!ready) return;
+    return subscribeNativeTimerActions((action) => {
+      nativeActionHandlerRef.current(action);
     });
-  }, [sleeps, feeds, stopSleep, saveNursingFeed, toggleNursingSide, startSleep]);
+  }, [ready]);
 
   const logBottleFeed = useCallback(async (mode: 'formula' | 'expressed', amountMl: number, startUtc?: string, notes?: string) => {
     if (!activeChild) return;
