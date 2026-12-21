@@ -17,8 +17,10 @@ import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
 import { Capacitor } from '@capacitor/core';
 import {
   clearActiveTimerNotification,
+  isIgnoringBatteryOptimizations,
   notifyNursingStarted,
   notifySleepStarted,
+  requestIgnoreBatteryOptimizations,
   subscribeNativeTimerActions,
   updateNativeWidgetSummary,
   type NativeTimerActionEvent
@@ -770,6 +772,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settings.alertRules.quietHoursStart,
     settings.alertRules.quietHoursEnd
   ]);
+
+  // One-time prompt on native Android to allow Unrestricted battery (keeps silent widget sync & FCM instant)
+  useEffect(() => {
+    if (!ready || !Capacitor.isNativePlatform()) return;
+    const KEY = 'lc_battery_opt_prompted_v1';
+    try {
+      if (localStorage.getItem(KEY)) return;
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const ignoring = await isIgnoringBatteryOptimizations();
+        try {
+          localStorage.setItem(KEY, '1');
+        } catch {
+          // Ignore
+        }
+        if (!ignoring) {
+          await requestIgnoreBatteryOptimizations();
+        }
+      })();
+    }, 1400);
+    return () => window.clearTimeout(timer);
+  }, [ready]);
 
   // Handle Android lock-screen notification action buttons & Home Screen widget taps.
   // Keep handler in a ref so we subscribe ONCE after ready, and read latest DB state sequentially

@@ -5,6 +5,8 @@ interface TimerNotificationPluginApi {
   showTimer(options: { tag: string; title: string; body: string; startMs: number }): Promise<void>;
   clearTimer(options: { tag: string }): Promise<void>;
   updateWidgetSummary(options: { summary: string }): Promise<void>;
+  isIgnoringBatteryOptimizations(): Promise<{ ignoring: boolean }>;
+  requestIgnoreBatteryOptimizations(): Promise<void>;
   consumePendingActions(): Promise<{ actions?: Array<{ action: string; timestampMs?: number }> }>;
   addListener(
     eventName: 'timerAction',
@@ -22,6 +24,25 @@ export interface NativeTimerActionEvent {
 export function updateNativeWidgetSummary(summary: string): void {
   if (!Capacitor.isNativePlatform()) return;
   void NativeTimerNotification.updateWidgetSummary({ summary }).catch(() => {});
+}
+
+export async function isIgnoringBatteryOptimizations(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return true;
+  try {
+    const res = await NativeTimerNotification.isIgnoringBatteryOptimizations();
+    return Boolean(res?.ignoring);
+  } catch {
+    return true;
+  }
+}
+
+export async function requestIgnoreBatteryOptimizations(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await NativeTimerNotification.requestIgnoreBatteryOptimizations();
+  } catch {
+    // Ignore
+  }
 }
 
 export function subscribeNativeTimerActions(

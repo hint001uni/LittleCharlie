@@ -11,9 +11,13 @@ import {
   syncPushPreferences,
   unsubscribeFromWebPush
 } from '@/sync/push';
+import {
+  isIgnoringBatteryOptimizations,
+  requestIgnoreBatteryOptimizations
+} from '@/domain/timerNotifications';
 import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/types/models';
 
-const APP_VERSION = '1.7';
+const APP_VERSION = '1.8';
 const ANDROID_APK_URL = 'https://github.com/hint001uni/LittleCharlie/releases/download/android-latest/LittleCharlie.apk';
 
 export function MoreTab() {
@@ -40,12 +44,16 @@ export function MoreTab() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [batteryUnrestricted, setBatteryUnrestricted] = useState(true);
 
   const pushPrefs: PushPreferences = { ...DEFAULT_PUSH_PREFS, ...(settings.pushPrefs ?? {}) };
 
   useEffect(() => {
     void refreshStorageQuota();
     void getPushStatus().then((st) => setPushSubscribed(st.subscribed));
+    if (Capacitor.isNativePlatform()) {
+      void isIgnoringBatteryOptimizations().then(setBatteryUnrestricted);
+    }
   }, [refreshStorageQuota]);
 
   async function togglePushCategory(key: keyof PushPreferences) {
@@ -487,6 +495,45 @@ export function MoreTab() {
             <RotateCcw className="w-4 h-4" aria-hidden="true" /> {confirmReset ? 'Confirm?' : 'Reset'}
           </button>
         </div>
+
+        {/* Native Android Background Battery Permission */}
+        {Capacitor.isNativePlatform() && (
+          <div
+            className="pt-2 border-t flex items-center justify-between gap-2"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <div>
+              <div className="font-medium">Background Battery</div>
+              <div className="text-[12px]" style={{ color: 'var(--muted)' }}>
+                {batteryUnrestricted
+                  ? 'Unrestricted · Instant widget sync & FCM'
+                  : 'Allow unrestricted battery for instant background sync'}
+              </div>
+            </div>
+            {batteryUnrestricted ? (
+              <span
+                className="px-3 py-1.5 rounded-full text-[12px] font-semibold shrink-0"
+                style={{ backgroundColor: 'var(--nappy-bg)', color: 'var(--nappy)' }}
+              >
+                Allowed
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  await requestIgnoreBatteryOptimizations();
+                  setTimeout(() => {
+                    void isIgnoringBatteryOptimizations().then(setBatteryUnrestricted);
+                  }, 1000);
+                }}
+                className="btn-press px-3.5 py-2 rounded-xl font-semibold shrink-0 min-h-[40px]"
+                style={{ backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }}
+              >
+                Allow
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Version & Update Check */}
         <div
