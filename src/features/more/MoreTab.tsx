@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Bell, Download, Moon, Pencil, RotateCcw, Sun, Users } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { ArrowLeft, Bell, Download, ExternalLink, Moon, Pencil, RefreshCw, RotateCcw, Sun, Users } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
 import {
@@ -11,6 +12,9 @@ import {
   unsubscribeFromWebPush
 } from '@/sync/push';
 import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/types/models';
+
+const APP_VERSION = '1.5';
+const ANDROID_APK_URL = 'https://github.com/hint001uni/LittleCharlie/releases/download/android-latest/LittleCharlie.apk';
 
 export function MoreTab() {
   const {
@@ -482,6 +486,53 @@ export function MoreTab() {
           >
             <RotateCcw className="w-4 h-4" aria-hidden="true" /> {confirmReset ? 'Confirm?' : 'Reset'}
           </button>
+        </div>
+
+        {/* Version & Update Check */}
+        <div
+          className="pt-2 border-t flex items-center justify-between gap-2"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <div>
+            <div className="font-medium">LittleCharlie v{APP_VERSION}</div>
+            <div className="text-[12px]" style={{ color: 'var(--muted)' }}>
+              {Capacitor.isNativePlatform() ? 'Android App (Offline Bundle)' : 'Web / iOS PWA'}
+            </div>
+          </div>
+          {Capacitor.isNativePlatform() ? (
+            <a
+              href={ANDROID_APK_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold inline-flex items-center gap-1.5 min-h-[40px]"
+              style={{ color: 'var(--sleep)' }}
+            >
+              Update APK <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  if ('serviceWorker' in navigator) {
+                    const reg = await navigator.serviceWorker.getRegistration();
+                    await reg?.update();
+                  }
+                  if ('caches' in window) {
+                    const keys = await caches.keys();
+                    await Promise.all(keys.map((k) => caches.delete(k)));
+                  }
+                } catch {
+                  // Ignore cache cleanup errors
+                }
+                window.location.reload();
+              }}
+              className="btn-press px-3 py-2 rounded-xl surface-subtle font-semibold inline-flex items-center gap-1.5 min-h-[40px]"
+              style={{ color: 'var(--sleep)' }}
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Refresh App
+            </button>
+          )}
         </div>
       </section>
     </div>

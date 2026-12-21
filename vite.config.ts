@@ -15,6 +15,9 @@ export default defineConfig({
       manifest: false,
       workbox: {
         importScripts: ['push-sw.js'],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
       }
