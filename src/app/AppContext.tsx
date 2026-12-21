@@ -205,7 +205,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4500);
+    const ms = toast.onUndo ? 4500 : 2400;
+    const t = setTimeout(() => setToast(null), ms);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -489,6 +490,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (existing) return existing;
     const now = new Date().toISOString();
     const start = startUtc ?? now;
+
+    // Mutually exclusive timers: if Nursing is currently running, save & close it first
+    const activeNursing =
+      feeds.find((f) => !f.endUtc && f.mode === 'breast') ??
+      (await db.feeds.toArray()).find((f) => !f.endUtc && f.mode === 'breast');
+    if (activeNursing) {
+      const endMs = Math.max(Date.parse(activeNursing.startUtc), Date.parse(start));
+      const endIso = new Date(endMs).toISOString();
+      const finalLeft = getNursingSideSeconds(activeNursing, 'L', endMs);
+      const finalRight = getNursingSideSeconds(activeNursing, 'R', endMs);
+      const sideSummary: BreastSide = finalLeft > 0 && finalRight > 0 ? 'both' : finalRight > finalLeft ? 'R' : 'L';
+      const closedFeed: FeedLog = {
+        ...activeNursing,
+        leftSeconds: finalLeft,
+        rightSeconds: finalRight,
+        activeSide: null,
+        activeSideStartedUtc: undefined,
+        side: sideSummary,
+        endUtc: endIso,
+        updatedAt: now
+      };
+      await db.feeds.put(closedFeed);
+      setFeeds((prev) => prev.map((f) => (f.id === activeNursing.id ? closedFeed : f)));
+      await bumpSync('feeds', activeNursing.id, 'upsert', closedFeed);
+      await clearActiveTimerNotification('lc-active-feed');
+    }
+
     const record: SleepLog = {
       id: uid('sl'),
       childId: activeChild.id,
@@ -500,6 +528,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.put(record);
     setSleeps((prev) => [...prev, record]);
     await bumpSync('sleeps', record.id, 'upsert', record);
+    if (activeNursing) {
+      showToast('Nursing saved · Sleep started');
+    }
     if (!Capacitor.isNativePlatform()) {
       notifySleepStarted('', record.startUtc);
     }
@@ -513,7 +544,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
     return record;
-  }, [activeChild, sleeps, bumpSync, cloudAuth.signedIn, settings.householdId]);
+  }, [activeChild, sleeps, feeds, bumpSync, cloudAuth.signedIn, settings.householdId, showToast]);
 
   const pauseSleep = useCallback(async (id: string) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
@@ -652,6 +683,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (await db.feeds.toArray()).find((f) => !f.endUtc && f.mode === 'breast');
 
     if (!active) {
+      // Mutually exclusive timers: if Sleep is currently running, save & close it first
+      const activeSleep =
+        sleeps.find((s) => !s.endUtc) ??
+        (await db.sleeps.toArray()).find((s) => !s.endUtc);
+      if (activeSleep) {
+        const endIso = Date.parse(now) >= Date.parse(activeSleep.startUtc) ? now : activeSleep.startUtc;
+        let pausedTotalSeconds = activeSleep.pausedTotalSeconds ?? 0;
+        if (activeSleep.pausedAtUtc) {
+          pausedTotalSeconds += Math.max(0, Math.floor((Date.parse(endIso) - Date.parse(activeSleep.pausedAtUtc)) / 1000));
+        }
+        const closedSleep: SleepLog = {
+          ...activeSleep,
+          endUtc: endIso,
+          pausedAtUtc: undefined,
+          pausedTotalSeconds,
+          updatedAt: now
+        };
+        await db.sleeps.put(closedSleep);
+        setSleeps((prev) => prev.map((s) => (s.id === activeSleep.id ? closedSleep : s)));
+        await bumpSync('sleeps', activeSleep.id, 'upsert', closedSleep);
+        await clearActiveTimerNotification('lc-active-sleep');
+      }
+
       const record: FeedLog = {
         id: uid('fd'),
         childId: activeChild.id,
@@ -668,6 +722,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await db.feeds.put(record);
       setFeeds((prev) => [...prev, record]);
       await bumpSync('feeds', record.id, 'upsert', record);
+      if (activeSleep) {
+        showToast('Sleep saved · Nursing started');
+      }
       if (!Capacitor.isNativePlatform()) {
         notifyNursingStarted('', side, record.startUtc);
       }
@@ -702,7 +759,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setFeeds((prev) => prev.map((f) => (f.id === active.id ? updated : f)));
     await bumpSync('feeds', active.id, 'upsert', updated);
     return updated;
-  }, [activeChild, feeds, settings.householdId, cloudAuth.signedIn, bumpSync]);
+  }, [activeChild, sleeps, feeds, settings.householdId, cloudAuth.signedIn, bumpSync, showToast]);
 
   const saveNursingFeed = useCallback(async (id: string, patch?: Partial<Pick<FeedLog, 'startUtc' | 'endUtc' | 'notes'>>) => {
     const existing = feeds.find((f) => f.id === id) ?? (await db.feeds.get(id));

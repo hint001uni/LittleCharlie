@@ -385,27 +385,34 @@ function AppShell() {
         </div>
       )}
 
-      {/* Undo Toast */}
+      {/* Non-intrusive Top Floating Toast (tap to dismiss) */}
       {toast && (
         <div
-          role="status"
-          className="fixed left-4 right-4 max-w-[448px] mx-auto z-50 rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2 text-[13px] surface-subtle"
-          style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom))' }}
+          className="fixed left-4 right-4 max-w-[448px] mx-auto z-[60] flex justify-center pointer-events-none"
+          style={{ top: 'calc(0.75rem + env(safe-area-inset-top))' }}
         >
-          <span className="truncate">{toast.message}</span>
-          {toast.onUndo && (
-            <button
-              type="button"
-              onClick={async () => {
-                await toast.onUndo?.();
-                dismissToast();
-              }}
-              className="font-semibold px-3 py-1.5 rounded-lg min-h-[44px]"
-              style={{ color: 'var(--sleep)', backgroundColor: 'var(--sleep-bg)' }}
-            >
-              Undo
-            </button>
-          )}
+          <div
+            role="status"
+            onClick={dismissToast}
+            className="pointer-events-auto max-w-full rounded-full px-3.5 py-2 shadow-lg flex items-center gap-2 text-[12px] font-medium surface-subtle border cursor-pointer"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <span className="truncate">{toast.message}</span>
+            {toast.onUndo && (
+              <button
+                type="button"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  await toast.onUndo?.();
+                  dismissToast();
+                }}
+                className="font-semibold px-2.5 py-1 rounded-full shrink-0"
+                style={{ color: 'var(--sleep)', backgroundColor: 'var(--sleep-bg)' }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -27,6 +27,7 @@ public class TimerActionReceiver extends BroadcastReceiver {
 
         String mapped = null;
         if (ACTION_START_SLEEP.equals(action)) {
+            TimerNotificationPlugin.clearActiveTimerNotification(context, "lc-active-feed");
             String title = "Sleeping · since " + formatLocalTime(nowMs);
             TimerNotificationPlugin.showActiveTimerNotification(
                 context,
@@ -40,6 +41,7 @@ public class TimerActionReceiver extends BroadcastReceiver {
             TimerNotificationPlugin.clearActiveTimerNotification(context, "lc-active-sleep");
             mapped = "stop_sleep";
         } else if (ACTION_START_FEED.equals(action)) {
+            TimerNotificationPlugin.clearActiveTimerNotification(context, "lc-active-sleep");
             String title = "Nursing (L) · since " + formatLocalTime(nowMs);
             TimerNotificationPlugin.showActiveTimerNotification(
                 context,

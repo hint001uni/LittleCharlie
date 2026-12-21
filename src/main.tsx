@@ -4,6 +4,16 @@ import { Capacitor } from '@capacitor/core';
 import './index.css';
 import App from './App';
 
+// On native Capacitor APK, unregister any leftover Service Worker/Cache Storage from older builds
+if (Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.getRegistrations().then((regs) => {
+    for (const reg of regs) void reg.unregister();
+  });
+  if (typeof caches !== 'undefined') {
+    void caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
+  }
+}
+
 // Ensure iOS/web PWAs immediately switch to freshly deployed bundles instead of staying on stale Workbox caches
 if (!Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   let reloading = false;
