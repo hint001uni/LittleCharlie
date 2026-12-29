@@ -371,6 +371,11 @@ export function MoreTab() {
                 try {
                   if (pushSubscribed) {
                     await unsubscribeFromWebPush();
+                    try {
+                      localStorage.setItem('lc_push_opt_out', '1');
+                    } catch {
+                      // Ignore
+                    }
                     setPushSubscribed(false);
                     showToast('Background push turned off on this phone');
                   } else {
@@ -381,6 +386,11 @@ export function MoreTab() {
                       quietEnd
                     });
                     if (res.ok) {
+                      try {
+                        localStorage.removeItem('lc_push_opt_out');
+                      } catch {
+                        // Ignore
+                      }
                       setPushSubscribed(true);
                       showToast('Background push enabled on this phone');
                     } else {

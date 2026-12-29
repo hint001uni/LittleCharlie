@@ -209,8 +209,11 @@ export async function importAllDataJson(jsonText: string): Promise<void> {
 
   await db.transaction('rw', db.tables, async () => {
     await db.syncQueue.clear();
-    for (const { table, rows } of validTableEntries) {
+    for (const table of db.tables) {
+      if (table.name === 'syncQueue') continue;
       await table.clear();
+    }
+    for (const { table, rows } of validTableEntries) {
       if (rows.length > 0) {
         await table.bulkPut(rows);
       }

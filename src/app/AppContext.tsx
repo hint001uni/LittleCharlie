@@ -162,6 +162,8 @@ function mergeSettings(stored?: Partial<AppSettings>): AppSettings {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [nativeQueueReady, setNativeQueueReady] = useState(!Capacitor.isNativePlatform());
+  const [initialCloudPullDone, setInitialCloudPullDone] = useState(false);
+  const timerActionLockRef = useRef(false);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [childrenList, setChildrenList] = useState<ChildProfile[]>([]);
   const [sleeps, setSleeps] = useState<SleepLog[]>([]);
@@ -309,7 +311,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    void syncNow();
+    void syncNow().finally(() => {
+      if (!cancelled) setInitialCloudPullDone(true);
+    });
     void subscribeToHouseholdRealtime(settings.householdId, scheduleReload).then((fn) => {
       if (cancelled) fn();
       else cleanup = fn;
@@ -428,6 +432,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const existing = await db.children.toArray();
     for (const old of existing) {
       if (old.id !== record.id) {
+        const orphanedSleeps = (await db.sleeps.where('childId').equals(old.id).toArray()).filter((s) => !s.endUtc);
+        for (const sl of orphanedSleeps) {
+          await db.sleeps.delete(sl.id);
+          await bumpSync('sleeps', sl.id, 'delete');
+        }
+        const orphanedFeeds = (await db.feeds.where('childId').equals(old.id).toArray()).filter((f) => !f.endUtc);
+        for (const fd of orphanedFeeds) {
+          await db.feeds.delete(fd.id);
+          await bumpSync('feeds', fd.id, 'delete');
+        }
         await db.children.delete(old.id);
         await bumpSync('children', old.id, 'delete');
       }
@@ -455,16 +469,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // --- Sleep lifecycle ---
   const startSleep = useCallback(async (kind?: 'nap' | 'night', startUtc?: string) => {
-    if (!activeChild) return undefined;
-    const existing = (await db.sleeps.toArray()).find((s) => !s.endUtc) ?? sleeps.find((s) => !s.endUtc);
+    if (!activeChild || timerActionLockRef.current) return undefined;
+    timerActionLockRef.current = true;
+    try {
+    const existing =
+      (await db.sleeps.toArray()).find((s) => !s.endUtc && s.childId === activeChild.id) ??
+      sleeps.find((s) => !s.endUtc && s.childId === activeChild.id);
     if (existing) return existing;
     const now = new Date().toISOString();
     const start = startUtc ?? now;
 
     // Mutually exclusive timers: if Nursing is currently running, save & close it first
     const activeNursing =
-      (await db.feeds.toArray()).find((f) => !f.endUtc && f.mode === 'breast') ??
-      feeds.find((f) => !f.endUtc && f.mode === 'breast');
+      (await db.feeds.toArray()).find((f) => !f.endUtc && f.mode === 'breast' && f.childId === activeChild.id) ??
+      feeds.find((f) => !f.endUtc && f.mode === 'breast' && f.childId === activeChild.id);
     if (activeNursing) {
       const endMs = Math.max(Date.parse(activeNursing.startUtc), Date.parse(start));
       const endIso = new Date(endMs).toISOString();
@@ -514,6 +532,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
     return record;
+    } finally {
+      timerActionLockRef.current = false;
+    }
   }, [activeChild, sleeps, feeds, bumpSync, cloudAuth.signedIn, settings.householdId, showToast]);
 
   const pauseSleep = useCallback(async (id: string) => {
@@ -526,10 +547,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await bumpSync('sleeps', id, 'upsert', updated);
   }, [sleeps, bumpSync]);
 
-  const resumeSleep = useCallback(async (id: string) => {
+  const resumeSleep = useCallback(async (id: string, atUtc?: string) => {
     const existing = (await db.sleeps.get(id)) ?? sleeps.find((s) => s.id === id);
     if (!existing || !existing.pausedAtUtc || existing.endUtc) return;
-    const nowMs = Date.now();
+    const parsedAt = atUtc ? Date.parse(atUtc) : NaN;
+    const nowMs = Number.isFinite(parsedAt) ? parsedAt : Date.now();
     const pausedDelta = Math.max(0, Math.floor((nowMs - Date.parse(existing.pausedAtUtc)) / 1000));
     const updated: SleepLog = {
       ...existing,
@@ -550,6 +572,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await bumpSync('sleeps', id, 'delete');
     if (activeChild) void cancelPushReminder(`nap-${activeChild.id}`);
     showToast('Sleep timer reset', existing ? async () => {
+      if (!existing.endUtc) {
+        const conflict = (await db.sleeps.toArray()).find((s) => !s.endUtc && s.id !== id && s.childId === existing.childId);
+        if (conflict) {
+          showToast('Another sleep timer is already running');
+          return;
+        }
+      }
       await db.sleeps.put(existing);
       setSleeps((prev) => (prev.some((s) => s.id === id) ? prev : [...prev, existing]));
       await bumpSync('sleeps', id, 'upsert', existing);
@@ -561,11 +590,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!existing) return;
     const now = new Date().toISOString();
     const finalEnd = patch?.endUtc ?? existing.pausedAtUtc ?? now;
-    let pausedTotalSeconds = existing.pausedTotalSeconds ?? 0;
-    if (existing.pausedAtUtc && patch?.endUtc) {
-      const extraPause = Math.max(0, Math.floor((Date.parse(finalEnd) - Date.parse(existing.pausedAtUtc)) / 1000));
-      pausedTotalSeconds += extraPause;
-    }
+    const pausedTotalSeconds = existing.pausedTotalSeconds ?? 0;
     const updated: SleepLog = {
       ...existing,
       ...patch,
@@ -615,6 +640,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
     showToast('Sleep saved', async () => {
+      if (!existing.endUtc) {
+        const conflict = (await db.sleeps.toArray()).find((s) => !s.endUtc && s.id !== id && s.childId === existing.childId);
+        if (conflict) {
+          showToast('Another sleep timer is already running');
+          return;
+        }
+      }
       await db.sleeps.put(existing);
       setSleeps((prev) => prev.map((s) => (s.id === id ? existing : s)));
       await bumpSync('sleeps', id, 'upsert', existing);
@@ -652,7 +684,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateSleep = useCallback(async (id: string, patch: Partial<Pick<SleepLog, 'kind' | 'startUtc' | 'endUtc' | 'notes' | 'pausedTotalSeconds'>>) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
     if (!existing) return;
-    const updated: SleepLog = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+    const resetPaused =
+      (patch.startUtc !== undefined || patch.endUtc !== undefined) && patch.pausedTotalSeconds === undefined
+        ? { pausedTotalSeconds: 0 }
+        : {};
+    const updated: SleepLog = { ...existing, ...resetPaused, ...patch, updatedAt: new Date().toISOString() };
     await db.sleeps.put(updated);
     setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
     await bumpSync('sleeps', id, 'upsert', updated);
@@ -675,18 +711,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // --- Feeding lifecycle (Dual L/R Nursing + Bottle) ---
   const toggleNursingSide = useCallback(async (side: 'L' | 'R', atUtc?: string) => {
-    if (!activeChild) return undefined;
+    if (!activeChild || timerActionLockRef.current) return undefined;
+    timerActionLockRef.current = true;
+    try {
     const now = atUtc ?? new Date().toISOString();
     const nowMs = Date.parse(now);
     const active =
-      (await db.feeds.toArray()).find((f) => !f.endUtc && f.mode === 'breast') ??
-      feeds.find((f) => !f.endUtc && f.mode === 'breast');
+      (await db.feeds.toArray()).find((f) => !f.endUtc && f.mode === 'breast' && f.childId === activeChild.id) ??
+      feeds.find((f) => !f.endUtc && f.mode === 'breast' && f.childId === activeChild.id);
 
     if (!active) {
       // Mutually exclusive timers: if Sleep is currently running, save & close it first
       const activeSleep =
-        (await db.sleeps.toArray()).find((s) => !s.endUtc) ??
-        sleeps.find((s) => !s.endUtc);
+        (await db.sleeps.toArray()).find((s) => !s.endUtc && s.childId === activeChild.id) ??
+        sleeps.find((s) => !s.endUtc && s.childId === activeChild.id);
       if (activeSleep) {
         const endIso = Date.parse(now) >= Date.parse(activeSleep.startUtc) ? now : activeSleep.startUtc;
         let pausedTotalSeconds = activeSleep.pausedTotalSeconds ?? 0;
@@ -759,6 +797,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setFeeds((prev) => prev.map((f) => (f.id === active.id ? updated : f)));
     await bumpSync('feeds', active.id, 'upsert', updated);
     return updated;
+    } finally {
+      timerActionLockRef.current = false;
+    }
   }, [activeChild, sleeps, feeds, settings.householdId, cloudAuth.signedIn, bumpSync, showToast]);
 
   const saveNursingFeed = useCallback(async (id: string, patch?: Partial<Pick<FeedLog, 'startUtc' | 'endUtc' | 'notes'>>) => {
@@ -796,6 +837,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
     showToast('Nursing saved', async () => {
+      if (!existing.endUtc) {
+        const conflict = (await db.feeds.toArray()).find(
+          (f) => !f.endUtc && f.mode === 'breast' && f.id !== id && f.childId === existing.childId
+        );
+        if (conflict) {
+          showToast('Another nursing timer is already running');
+          return;
+        }
+      }
       await db.feeds.put(existing);
       setFeeds((prev) => prev.map((f) => (f.id === id ? existing : f)));
       await bumpSync('feeds', id, 'upsert', existing);
@@ -809,6 +859,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.feeds.delete(id);
     await bumpSync('feeds', id, 'delete');
     showToast('Feeding timer reset', existing ? async () => {
+      if (!existing.endUtc) {
+        const conflict = (await db.feeds.toArray()).find(
+          (f) => !f.endUtc && f.mode === 'breast' && f.id !== id && f.childId === existing.childId
+        );
+        if (conflict) {
+          showToast('Another nursing timer is already running');
+          return;
+        }
+      }
       await db.feeds.put(existing);
       setFeeds((prev) => (prev.some((f) => f.id === id) ? prev : [...prev, existing]));
       await bumpSync('feeds', id, 'upsert', existing);
@@ -818,6 +877,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Auto-prompt & keep native Android FCM token in sync with Supabase (handles rotation & re-registration)
   useEffect(() => {
     if (!cloudAuth.signedIn || !Capacitor.isNativePlatform()) return;
+    let optedOut = false;
+    try {
+      optedOut = localStorage.getItem('lc_push_opt_out') === '1';
+    } catch {
+      // Ignore storage access errors
+    }
+    if (optedOut) return;
     let cancelled = false;
     void (async () => {
       const status = await getPushStatus();
@@ -883,7 +949,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (action === 'start_sleep') {
       if (!activeSleep) await startSleep(undefined, tsIso);
-      else if (activeSleep.pausedAtUtc) await resumeSleep(activeSleep.id);
+      else if (activeSleep.pausedAtUtc) await resumeSleep(activeSleep.id, tsIso);
     } else if (action === 'stop_sleep') {
       if (activeSleep) await saveSleep(activeSleep.id, tsIso ? { endUtc: tsIso } : undefined);
     } else if (action === 'start_feed') {
@@ -901,11 +967,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
+    if (cloudAuth.signedIn && !initialCloudPullDone) return;
     return subscribeNativeTimerActions(
       (ev) => nativeActionHandlerRef.current(ev),
       () => setNativeQueueReady(true)
     );
-  }, [ready]);
+  }, [ready, cloudAuth.signedIn, initialCloudPullDone]);
 
   const logBottleFeed = useCallback(async (mode: 'formula' | 'expressed', amountMl: number, startUtc?: string, notes?: string) => {
     if (!activeChild) return;
@@ -1180,6 +1247,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await table.clear();
       }
     });
+    try {
+      localStorage.removeItem(`lc_last_pull_${settings.householdId}`);
+    } catch {
+      // Ignore
+    }
     await reloadAll();
     showToast(cloudAuth.signedIn ? 'All data cleared on both phones' : 'All data cleared');
   }, [cloudAuth.signedIn, settings.householdId, reloadAll, showToast]);
@@ -1221,16 +1293,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await importAllDataJson(json);
     const importedSettings = mergeSettings(await db.settings.get('default'));
     if (cloudAuth.signedIn) {
-      // Enqueue & mark local writes BEFORE wiping cloud so Realtime delete echoes never delete restored rows
+      // Upload restored rows first so a mid-upload failure never leaves cloud & partner wiped
       await enqueueAllLocalForSync();
-      const wipeRes = await wipeHouseholdCloud(importedSettings.householdId);
-      if (!wipeRes.ok) {
+      const firstFlush = await flushSyncQueue(importedSettings.householdId);
+      setPendingSyncCount(firstFlush.remaining);
+      if (firstFlush.error || firstFlush.remaining > 0) {
         await reloadAll();
-        showToast(`Restored locally, cloud sync failed: ${wipeRes.error ?? 'error'}`);
+        showToast(`Restored locally, cloud sync incomplete: ${firstFlush.error ?? 'pending items remain'}`);
         return;
       }
-      const res = await flushSyncQueue(importedSettings.householdId);
-      setPendingSyncCount(res.remaining);
     }
     await reloadAll();
     showToast(cloudAuth.signedIn ? 'Backup restored & synced' : 'Backup restored');

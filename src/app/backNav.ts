@@ -3,8 +3,15 @@ import { useEffect, useRef } from 'react';
 type CloseHandler = () => void;
 
 const overlayStack: Array<{ id: number; close: CloseHandler }> = [];
+const emptyListeners = new Set<() => void>();
 let nextId = 1;
 let programmaticPopCount = 0;
+
+function notifyIfEmpty() {
+  if (overlayStack.length === 0) {
+    for (const fn of emptyListeners) fn();
+  }
+}
 
 /**
  * Registers an open modal/drawer/sheet so the phone's hardware Back button
@@ -29,6 +36,9 @@ export function useBackClose(open: boolean, onClose: CloseHandler): void {
     overlayStack.push(entry);
 
     try {
+      if (window.history.state?.lc === 'root') {
+        window.history.pushState({ lc: 'guard' }, '');
+      }
       window.history.pushState({ lc: 'overlay', id }, '');
     } catch {
       // Ignore in restricted history contexts
@@ -44,6 +54,7 @@ export function useBackClose(open: boolean, onClose: CloseHandler): void {
         programmaticPopCount++;
         window.history.back();
       }
+      notifyIfEmpty();
     };
   }, [open]);
 }
@@ -65,4 +76,11 @@ export function popTopOverlay(): boolean {
 
 export function hasOpenOverlay(): boolean {
   return overlayStack.length > 0;
+}
+
+export function subscribeOverlayStackEmpty(cb: () => void): () => void {
+  emptyListeners.add(cb);
+  return () => {
+    emptyListeners.delete(cb);
+  };
 }

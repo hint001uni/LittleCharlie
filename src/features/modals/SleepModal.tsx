@@ -161,9 +161,10 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     }
     savingRef.current = true;
     const nowIso = new Date().toISOString();
-    const parsedStart = startEdited
-      ? (fromLocalDateTimeInput(startStr) ?? nowIso)
-      : (activeSleep?.startUtc ?? nowIso);
+    const parsedStart =
+      startEdited || !activeSleep
+        ? (fromLocalDateTimeInput(startStr) ?? nowIso)
+        : activeSleep.startUtc;
     const parsedEnd = fromLocalDateTimeInput(endStr) ?? nowIso;
     if (isEditingCompleted && activeSleep) {
       onClose();

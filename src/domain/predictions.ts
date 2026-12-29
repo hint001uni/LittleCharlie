@@ -88,13 +88,19 @@ export function predictSchedule(params: {
   nowIso?: string;
 }): PredictedSchedule {
   const nowIso = params.nowIso ?? new Date().toISOString();
-  const nowMs = Date.parse(nowIso);
+  const parsedNow = Date.parse(nowIso);
+  const nowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
   const sevenDaysAgo = nowMs - 7 * 86400 * 1000;
   const baseline = getAgeBaseline(params.ageMonths);
 
   // Compute rolling 7-day average wake window between completed daytime sleeps
   const recentCompletedSleeps = params.sleeps
-    .filter((s) => s.endUtc && Date.parse(s.startUtc) >= sevenDaysAgo)
+    .filter((s) => {
+      if (!s.endUtc) return false;
+      const startMs = Date.parse(s.startUtc);
+      const endMs = Date.parse(s.endUtc);
+      return Number.isFinite(startMs) && Number.isFinite(endMs) && startMs >= sevenDaysAgo;
+    })
     .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
 
   const wakeWindows: number[] = [];
@@ -115,7 +121,10 @@ export function predictSchedule(params: {
 
   // Compute rolling 7-day average feed interval
   const recentFeeds = params.feeds
-    .filter((f) => Date.parse(f.startUtc) >= sevenDaysAgo)
+    .filter((f) => {
+      const startMs = Date.parse(f.startUtc);
+      return Number.isFinite(startMs) && startMs >= sevenDaysAgo;
+    })
     .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
 
   const feedGaps: number[] = [];

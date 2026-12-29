@@ -68,6 +68,8 @@ function FirstRunSetup() {
   const [auState, setAuState] = useState<AuState>('SA');
   const [passphrase, setPassphrase] = useState('');
   const [err, setErr] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const todayKey = getLocalDateKey();
   const [notifGranted, setNotifGranted] = useState(
     typeof Notification !== 'undefined' && Notification.permission === 'granted'
   );
@@ -90,10 +92,16 @@ function FirstRunSetup() {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (submitting) return;
             setErr('');
             if (!passphrase.trim()) return;
-            const res = await unlockFamilySync(passphrase.trim());
-            if (!res.ok) setErr(res.error ?? 'Could not unlock cloud sync');
+            setSubmitting(true);
+            try {
+              const res = await unlockFamilySync(passphrase.trim());
+              if (!res.ok) setErr(res.error ?? 'Could not unlock cloud sync');
+            } finally {
+              setSubmitting(false);
+            }
           }}
           className="surface-card rounded-2xl p-4 space-y-2.5"
         >
@@ -108,6 +116,7 @@ function FirstRunSetup() {
             />
             <button
               type="submit"
+              disabled={submitting}
               className="btn-press px-4 py-2.5 rounded-xl font-semibold min-h-[44px]"
               style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
             >
@@ -121,8 +130,18 @@ function FirstRunSetup() {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (submitting) return;
           if (!name.trim() || !dob) return;
-          await addChild({ name: name.trim(), dob, dueDate: dueDate || undefined, sex, auState });
+          if (dob > todayKey) {
+            showToast('Date of birth cannot be in the future');
+            return;
+          }
+          setSubmitting(true);
+          try {
+            await addChild({ name: name.trim(), dob, dueDate: dueDate || undefined, sex, auState });
+          } finally {
+            setSubmitting(false);
+          }
         }}
         className="surface-card rounded-2xl p-4 space-y-3"
       >
@@ -131,7 +150,7 @@ function FirstRunSetup() {
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1 min-w-0">
             <span style={{ color: 'var(--muted)' }}>Date of Birth</span>
-            <input required type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
+            <input required type="date" max={todayKey} value={dob} onChange={(e) => setDob(e.target.value)} className="w-full px-2.5 py-2 rounded-xl surface-subtle min-h-[44px]" />
           </label>
           <label className="space-y-1 min-w-0">
             <span style={{ color: 'var(--muted)' }}>Due Date (optional)</span>
@@ -167,6 +186,7 @@ function FirstRunSetup() {
 
         <button
           type="submit"
+          disabled={submitting}
           className="btn-press w-full py-3 rounded-full font-bold text-[15px] min-h-[48px]"
           style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
         >
@@ -190,6 +210,13 @@ function AppShell() {
 
   // Register Settings drawer with mobile back button / edge-swipe stack
   useBackClose(settingsOpen, () => setSettingsOpen(false));
+
+  // Clear Settings drawer state if data was reset so it never stays on the back stack or re-opens after onboarding
+  useEffect(() => {
+    if (childrenList.length === 0 && settingsOpen) {
+      setSettingsOpen(false);
+    }
+  }, [childrenList.length, settingsOpen]);
 
   const navigateTab = useCallback((next: TabId) => {
     const prev = tabRef.current;

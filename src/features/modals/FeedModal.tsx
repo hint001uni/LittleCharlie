@@ -91,10 +91,16 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
     const nowIso = new Date().toISOString();
     if (editing) {
       const startIso = resolveEditedTimestamp(startStr, editing.startUtc, nowIso);
+      const safeEnd =
+        tab === 'bottle'
+          ? startIso
+          : editing.endUtc && Date.parse(editing.endUtc) < Date.parse(startIso)
+            ? startIso
+            : editing.endUtc;
       onClose();
       await updateFeed(editing.id, {
         startUtc: startIso,
-        ...(tab === 'bottle' ? { endUtc: startIso } : {}),
+        ...(safeEnd ? { endUtc: safeEnd } : {}),
         mode: tab === 'nursing' ? 'breast' : bottleType,
         amountMl: tab === 'bottle' ? amountMl : undefined,
         notes: notes.trim() || undefined
@@ -147,8 +153,9 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
               <button
                 key={t}
                 type="button"
+                disabled={Boolean(editing)}
                 onClick={() => setTab(t)}
-                className="py-2.5 font-semibold text-[14px] capitalize min-h-[44px]"
+                className="py-2.5 font-semibold text-[14px] capitalize min-h-[44px] disabled:opacity-60"
                 style={
                   tab === t
                     ? { backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }

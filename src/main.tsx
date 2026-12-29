@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
-import { hasOpenOverlay } from '@/app/backNav';
+import { hasOpenOverlay, subscribeOverlayStackEmpty } from '@/app/backNav';
 import './index.css';
 import App from './App';
 
@@ -38,6 +38,9 @@ if (!Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && 'servic
       return;
     }
     tryReload();
+  });
+  subscribeOverlayStackEmpty(() => {
+    if (pendingReload) tryReload();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {

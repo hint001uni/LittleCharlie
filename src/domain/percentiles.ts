@@ -153,7 +153,12 @@ export function calculatePercentile(
       ? sex === 'female' ? LENGTH_FEMALE : LENGTH_MALE
       : sex === 'female' ? HEAD_FEMALE : HEAD_MALE;
 
-  const { L, M, S } = interpolateLms(table, ageMonths);
+  const safeAge = Number.isFinite(ageMonths) ? Math.max(0, ageMonths) : 0;
+  if (!Number.isFinite(value) || value <= 0) {
+    return { zScore: 0, percentile: 0.1, standard: safeAge <= 24 ? 'WHO' : 'CDC' };
+  }
+
+  const { L, M, S } = interpolateLms(table, safeAge);
   const ratio = value / M;
   const zScore = Math.abs(L) < 1e-6 ? Math.log(ratio) / S : (Math.pow(ratio, L) - 1) / (L * S);
   const percentile = Math.round(Math.max(0.1, Math.min(99.9, normalCdf(zScore) * 100)) * 10) / 10;
@@ -161,7 +166,7 @@ export function calculatePercentile(
   return {
     zScore: Math.round(zScore * 100) / 100,
     percentile,
-    standard: ageMonths <= 24 ? 'WHO' : 'CDC'
+    standard: safeAge <= 24 ? 'WHO' : 'CDC'
   };
 }
 
@@ -176,7 +181,8 @@ export function getReferenceCurve(metric: GrowthMetric, sex: Sex, maxMonths: num
   const zToVal = (L: number, M: number, S: number, z: number) =>
     Math.abs(L) < 1e-6 ? M * Math.exp(S * z) : M * Math.pow(1 + L * S * z, 1 / L);
 
-  const steps = [0, 1, 2, 3, 4, 5, 6, 9, 12, 18, 24, 36, 48, 60].filter((m) => m <= Math.max(6, maxMonths));
+  const safeMax = Number.isFinite(maxMonths) ? Math.max(6, Math.min(60, maxMonths)) : 24;
+  const steps = [0, 1, 2, 3, 4, 5, 6, 9, 12, 18, 24, 36, 48, 60].filter((m) => m <= safeMax);
   return steps.map((ageMonths) => {
     const { L, M, S } = interpolateLms(table, ageMonths);
     return {
