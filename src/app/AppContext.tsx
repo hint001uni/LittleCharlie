@@ -14,6 +14,7 @@ import {
   wipeHouseholdCloud
 } from '@/db/sync';
 import { getChildAgeInfo, getLocalDateKey, formatLocalTime } from '@/domain/time';
+import { blobToDataUrl } from '@/domain/photoCompression';
 import { predictSchedule } from '@/domain/predictions';
 import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
 import { Capacitor } from '@capacitor/core';
@@ -277,20 +278,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1') {
-        await seedDemoData(false);
+      try {
+        if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1') {
+          await seedDemoData(false);
+        }
+        await reloadAll();
+      } catch {
+        setToast({ message: 'Could not open local storage. Check browser privacy/storage settings.' });
+      } finally {
+        setReady(true);
       }
-      await reloadAll();
-      setReady(true);
     })();
   }, [reloadAll]);
 
   useEffect(() => {
     const root = document.documentElement;
-    const isDark =
-      settings.theme === 'dark' ||
-      (settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    root.classList.toggle('dark', isDark);
+    const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const apply = () => {
+      const isDark = settings.theme === 'dark' || (settings.theme === 'system' && Boolean(mq?.matches));
+      root.classList.toggle('dark', isDark);
+    };
+    apply();
+    if (settings.theme === 'system' && mq) {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+    return undefined;
   }, [settings.theme]);
 
   useEffect(() => {
@@ -1130,17 +1143,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const storagePath = `${settings.householdId}/${activeChild.id}/${episodeId}/${id}.jpg`;
     let dataUrl: string | undefined;
     if (blob.size <= 350_000) {
-      dataUrl = await new Promise<string | undefined>((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
-        reader.onerror = () => resolve(undefined);
-        reader.readAsDataURL(blob);
-      });
+      try {
+        dataUrl = await blobToDataUrl(blob);
+      } catch {
+        dataUrl = undefined;
+      }
     }
     const record: SicknessPhoto = { id, childId: activeChild.id, episodeId, timestampUtc: now, caption, blob, dataUrl, storagePath, updatedAt: now };
     await db.photos.put(record);
     await bumpSync('photos', id, 'upsert', { ...record, blob: undefined });
-    showToast('Photo saved & synced');
+    showToast(dataUrl ? 'Photo saved & synced' : 'Photo saved locally (too large for cloud sync)');
   }, [activeChild, settings.householdId, bumpSync, showToast]);
 
   const logRoutineDose = useCallback(async (routine: CustomRoutine) => {
@@ -1434,10 +1446,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const triggerSync = useCallback(async () => {
     const res = await flushSyncQueue(settings.householdId);
     const pulled = res.mode === 'supabase' ? await pullFromSupabase(settings.householdId) : 0;
-    if (res.mode === 'supabase') setCloudAuth((prev) => ({ ...prev, lastSyncUtc: new Date().toISOString() }));
+    if (res.mode === 'supabase' && !res.error) setCloudAuth((prev) => ({ ...prev, lastSyncUtc: new Date().toISOString() }));
     await reloadAll();
     if (res.mode === 'local') {
       showToast('Cloud sync is locked (open Settings to unlock)');
+    } else if (res.error) {
+      showToast(`Sync failed: ${res.error}`);
     } else {
       showToast(`Synced: pushed ${res.flushed}, pulled ${pulled}`);
     }

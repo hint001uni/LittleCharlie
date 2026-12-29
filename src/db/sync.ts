@@ -3,7 +3,7 @@ import { db } from './database';
 import type { SyncQueueItem } from '@/types/models';
 
 let cachedClient: SupabaseClient | null = null;
-let flushInFlight: Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase' }> | null = null;
+let flushInFlight: Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase'; error?: string }> | null = null;
 const recentLocalWrites = new Map<string, number>();
 const LOCAL_WRITE_IMMUNITY_MS = 15_000;
 
@@ -17,6 +17,20 @@ export function isRecentlyWrittenLocally(key: string, nowMs: number = Date.now()
   if (nowMs - ts < LOCAL_WRITE_IMMUNITY_MS) return true;
   recentLocalWrites.delete(key);
   return false;
+}
+
+/** Preserve device-local UI preferences (theme, predictionDisplay, pumpingEnabled) when applying remote settings. */
+export function mergeRemoteSettingsPreservingLocal(
+  existing: Record<string, unknown> | undefined,
+  incoming: Record<string, unknown>
+): Record<string, unknown> {
+  if (!existing) return incoming;
+  return {
+    ...incoming,
+    ...(existing.theme !== undefined ? { theme: existing.theme } : {}),
+    ...(existing.predictionDisplay !== undefined ? { predictionDisplay: existing.predictionDisplay } : {}),
+    ...(existing.pumpingEnabled !== undefined ? { pumpingEnabled: existing.pumpingEnabled } : {})
+  };
 }
 
 export function isCloudConfigured(): boolean {
@@ -73,7 +87,7 @@ export function compactSyncQueue(items: SyncQueueItem[]): SyncQueueItem[] {
   return Array.from(map.values());
 }
 
-export async function flushSyncQueue(householdId: string): Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase' }> {
+export async function flushSyncQueue(householdId: string): Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase'; error?: string }> {
   if (flushInFlight) return flushInFlight;
   flushInFlight = doFlushSyncQueue(householdId);
   try {
@@ -83,7 +97,7 @@ export async function flushSyncQueue(householdId: string): Promise<{ flushed: nu
   }
 }
 
-async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase' }> {
+async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase'; error?: string }> {
   const rawPending = await db.syncQueue.orderBy('id').toArray();
   const compacted = compactSyncQueue(rawPending);
 
@@ -110,6 +124,7 @@ async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number;
     idsByKey.set(key, list);
   }
 
+  let lastError: string | undefined;
   for (let i = 0; i < compacted.length; i += BATCH_SIZE) {
     const batch = compacted.slice(i, i + BATCH_SIZE);
     // Use monotonic flush time for server sync cursor so offline/overnight queued records
@@ -125,7 +140,10 @@ async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number;
     }));
 
     const { error } = await client.from('sync_records').upsert(rows);
-    if (error) break;
+    if (error) {
+      lastError = error.message;
+      break;
+    }
 
     const batchQueueIds: number[] = [];
     for (const item of batch) {
@@ -139,7 +157,7 @@ async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number;
   }
 
   const remaining = await db.syncQueue.count();
-  return { flushed, remaining, mode: 'supabase' };
+  return { flushed, remaining, mode: 'supabase', ...(lastError ? { error: lastError } : {}) };
 }
 
 function getLastPullCursor(householdId: string): string | undefined {
@@ -189,7 +207,7 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
       .eq('household_id', householdId)
       .order('updated_at', { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);
-    if (cursor) query = query.gt('updated_at', cursor);
+    if (cursor) query = query.gte('updated_at', cursor);
 
     const { data, error } = await query;
     if (error || !data) return 0;
@@ -230,6 +248,13 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
           if (table.name === 'photos' && recordId) {
             const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
             await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
+          } else if (table.name === 'settings') {
+            await table.put(
+              mergeRemoteSettingsPreservingLocal(
+                existing as Record<string, unknown> | undefined,
+                row.payload as Record<string, unknown>
+              )
+            );
           } else {
             await table.put(row.payload);
           }
@@ -303,31 +328,45 @@ export async function subscribeToHouseholdRealtime(householdId: string, onRemote
         const table = db.tables.find((t) => t.name === row.record_type);
         if (!table || table.name === 'syncQueue') return;
         const recordId = row.payload.id;
-        if (recordId) {
-          const pending = await db.syncQueue
-            .where('table')
-            .equals(table.name)
-            .filter((q) => q.recordId === recordId)
-            .count();
-          if (pending > 0) return;
-        }
-        if (row.deleted && recordId) {
-          await table.delete(recordId);
-        } else {
-          const existing = recordId ? await table.get(recordId) : undefined;
-          if (isIncomingStale(existing, row.payload.updatedAt ?? row.updated_at)) return;
-          if (table.name === 'photos' && recordId) {
-            const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
-            await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
-          } else {
-            await table.put(row.payload);
+        if (recordId && isRecentlyWrittenLocally(`${table.name}:${recordId}`)) return;
+
+        let changed = false;
+        await db.transaction('rw', [table, db.syncQueue], async () => {
+          if (recordId) {
+            const pending = await db.syncQueue
+              .where('table')
+              .equals(table.name)
+              .filter((q) => q.recordId === recordId)
+              .count();
+            if (pending > 0 || isRecentlyWrittenLocally(`${table.name}:${recordId}`)) return;
           }
+          if (row.deleted && recordId) {
+            await table.delete(recordId);
+            changed = true;
+          } else if (row.payload) {
+            const existing = recordId ? await table.get(recordId) : undefined;
+            if (isIncomingStale(existing, row.payload.updatedAt ?? row.updated_at)) return;
+            if (table.name === 'photos' && recordId) {
+              const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
+              await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
+            } else if (table.name === 'settings') {
+              await table.put(
+                mergeRemoteSettingsPreservingLocal(
+                  existing as Record<string, unknown> | undefined,
+                  row.payload as Record<string, unknown>
+                )
+              );
+            } else {
+              await table.put(row.payload);
+            }
+            changed = true;
+          }
+        });
+        // Never advance lc_last_pull cursor from Realtime: only pullFromSupabase advances it
+        // so records written while offline are never skipped.
+        if (changed) {
+          onRemoteUpdate();
         }
-        if (row.updated_at) {
-          const prev = getLastPullCursor(householdId);
-          if (!prev || row.updated_at > prev) setLastPullCursor(householdId, row.updated_at);
-        }
-        onRemoteUpdate();
       }
     )
     .subscribe();

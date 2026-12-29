@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { createPendingActionDrainer, type QueuedNativeAction } from '@/domain/timerNotifications';
-import { isRecentlyWrittenLocally, markLocalWrite } from '@/db/sync';
+import {
+  compactSyncQueue,
+  isRecentlyWrittenLocally,
+  markLocalWrite,
+  mergeRemoteSettingsPreservingLocal
+} from '@/db/sync';
 
 describe('createPendingActionDrainer', () => {
   it('replays overnight start_sleep and stop_sleep sequentially and acks only after completion', async () => {
@@ -68,5 +73,25 @@ describe('markLocalWrite immunity window', () => {
     markLocalWrite('sleeps', 'sl-99', t0);
     expect(isRecentlyWrittenLocally('sleeps:sl-99', t0 + 5_000)).toBe(true);
     expect(isRecentlyWrittenLocally('sleeps:sl-99', t0 + 16_000)).toBe(false);
+  });
+
+  it('compacts duplicate queued writes for the same record keeping the latest', () => {
+    const compacted = compactSyncQueue([
+      { id: 1, table: 'sleeps', recordId: 'sl-1', operation: 'upsert', payload: { endUtc: undefined }, createdAtUtc: '2026-12-28T13:00:00Z' },
+      { id: 2, table: 'sleeps', recordId: 'sl-1', operation: 'upsert', payload: { endUtc: '2026-12-28T22:00:00Z' }, createdAtUtc: '2026-12-28T22:00:00Z' }
+    ]);
+    expect(compacted).toHaveLength(1);
+    expect(compacted[0].id).toBe(2);
+  });
+
+  it('preserves device-local theme and UI prefs when merging remote settings', () => {
+    const merged = mergeRemoteSettingsPreservingLocal(
+      { id: 'default', theme: 'dark', predictionDisplay: 'countdown', pumpingEnabled: false, completedMilestones: [] },
+      { id: 'default', theme: 'light', predictionDisplay: 'clock', pumpingEnabled: true, completedMilestones: ['m1'] }
+    );
+    expect(merged.theme).toBe('dark');
+    expect(merged.predictionDisplay).toBe('countdown');
+    expect(merged.pumpingEnabled).toBe(false);
+    expect(merged.completedMilestones).toEqual(['m1']);
   });
 });

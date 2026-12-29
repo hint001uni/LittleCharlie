@@ -114,7 +114,12 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
       const blob = await compressImageToBlob(file);
       await addSicknessPhoto(selectedEpisode.id, photoCaption.trim() || 'Symptom photo', blob);
       const list = await loadEpisodePhotos(selectedEpisode.id);
-      setEpisodePhotos(list.map((p) => ({ ...p, previewUrl: p.blob ? URL.createObjectURL(p.blob) : (p.dataUrl ?? '') })));
+      setEpisodePhotos((prev) => {
+        for (const old of prev) {
+          if (old.previewUrl.startsWith('blob:')) URL.revokeObjectURL(old.previewUrl);
+        }
+        return list.map((p) => ({ ...p, previewUrl: p.blob ? URL.createObjectURL(p.blob) : (p.dataUrl ?? '') }));
+      });
       setPhotoCaption('');
     } finally {
       e.target.value = '';
