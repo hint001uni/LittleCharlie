@@ -132,7 +132,9 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   const previewStartIso = startEdited
     ? fromLocalDateTimeInput(startStr)
     : (activeSleep?.startUtc ?? fromLocalDateTimeInput(startStr));
-  const previewEndIso = fromLocalDateTimeInput(endStr);
+  const previewEndIso = endEdited
+    ? fromLocalDateTimeInput(endStr)
+    : (activeSleep?.endUtc ?? activeSleep?.pausedAtUtc ?? fromLocalDateTimeInput(endStr));
   const showEndField = isPaused || isEditingCompleted || !activeSleep;
   const endBeforeStart = Boolean(
     showEndField &&

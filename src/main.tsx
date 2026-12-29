@@ -14,11 +14,13 @@ if (Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && 'service
   }
 }
 
-// Ensure iOS/web PWAs immediately switch to freshly deployed bundles instead of staying on stale Workbox caches
+// Ensure iOS/web PWAs immediately switch to freshly deployed bundles instead of staying on stale Workbox caches.
+// Only reload when replacing an existing controller (never on initial first-visit SW claim, which would close open modals).
 if (!Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading) return;
+    if (!hadController || reloading) return;
     reloading = true;
     window.location.reload();
   });
