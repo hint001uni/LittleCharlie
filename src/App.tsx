@@ -76,8 +76,8 @@ function FirstRunSetup() {
     <div
       className="min-h-[100dvh] flex flex-col justify-center max-w-[480px] mx-auto px-4 space-y-4 text-[13px]"
       style={{
-        paddingTop: 'calc(env(safe-area-inset-top) + 2rem)',
-        paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)'
+        paddingTop: 'calc(var(--sat) + 2rem)',
+        paddingBottom: 'calc(var(--sab) + 2rem)'
       }}
     >
       <div className="text-center space-y-1">
@@ -302,7 +302,7 @@ function AppShell() {
         style={{
           backgroundColor: 'var(--bg)',
           borderColor: 'var(--border)',
-          paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)'
+          paddingTop: 'calc(var(--sat) + 0.75rem)'
         }}
       >
         <div className="flex items-center gap-2 min-w-0 px-1 py-1 min-h-[44px]">
@@ -366,14 +366,14 @@ function AppShell() {
       {settingsOpen && (
         <div
           className="fixed inset-0 z-40 flex flex-col max-w-[480px] mx-auto"
-          style={{ backgroundColor: 'var(--bg)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+          style={{ backgroundColor: 'var(--bg)', paddingBottom: 'var(--sab)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Settings"
         >
           <header
             className="shrink-0 px-4 pb-2.5 flex items-center justify-between border-b"
-            style={{ borderColor: 'var(--border)', paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)' }}
+            style={{ borderColor: 'var(--border)', paddingTop: 'calc(var(--sat) + 0.75rem)' }}
           >
             <h2 className="text-[16px] font-semibold">Settings</h2>
             <button
@@ -395,7 +395,7 @@ function AppShell() {
       {toast && (
         <div
           className="fixed left-4 right-4 max-w-[448px] mx-auto z-[60] flex justify-center pointer-events-none"
-          style={{ top: 'calc(0.75rem + env(safe-area-inset-top))' }}
+          style={{ top: 'calc(0.75rem + var(--sat))' }}
         >
           <div
             role="status"
@@ -430,7 +430,7 @@ function AppShell() {
           backgroundColor: 'var(--nav-bg)',
           borderColor: 'var(--border)',
           backdropFilter: 'blur(12px)',
-          paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))'
+          paddingBottom: 'max(0.5rem, var(--sab))'
         }}
       >
         {navItems.map((item) => {

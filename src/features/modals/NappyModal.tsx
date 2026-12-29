@@ -105,8 +105,8 @@ export function NappyModal({ open, editing, onClose }: NappyModalProps) {
       className="fixed inset-0 z-50 flex flex-col max-w-[480px] mx-auto"
       style={{
         backgroundColor: 'var(--bg)',
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingBottom: 'env(safe-area-inset-bottom)'
+        paddingTop: 'var(--sat)',
+        paddingBottom: 'var(--sab)'
       }}
       role="dialog"
       aria-modal="true"

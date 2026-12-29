@@ -38,7 +38,11 @@ describe('mobile display & safe-area regression guards', () => {
     expect(css).not.toContain('-webkit-fill-available');
   });
 
-  it('uses additive safe-area-inset-top breathing room on all top headers', () => {
+  it('defines Capacitor-and-iOS safe-area CSS tokens and uses additive breathing room on all top headers', () => {
+    const tokens = readRepoFile('src/styles/tokens.css');
+    expect(tokens).toContain('--sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));');
+    expect(tokens).toContain('--sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));');
+
     const expectedCounts: Record<string, number> = {
       'src/App.tsx': 2,
       'src/features/more/MoreTab.tsx': 1,
@@ -47,7 +51,8 @@ describe('mobile display & safe-area regression guards', () => {
     for (const [file, minCount] of Object.entries(expectedCounts)) {
       const content = readRepoFile(file);
       expect(content).not.toContain('max(0.75rem, env(safe-area-inset-top))');
-      const matches = content.match(/calc\(env\(safe-area-inset-top\) \+ 0\.75rem\)/g) ?? [];
+      expect(content).not.toContain('max(0.75rem, var(--sat))');
+      const matches = content.match(/calc\(var\(--sat\) \+ 0\.75rem\)/g) ?? [];
       expect(matches.length).toBe(minCount);
     }
   });

@@ -571,7 +571,7 @@ export function TrackTab() {
           {selectedItem && (
             <div
               className="fixed left-4 right-4 max-w-[448px] mx-auto z-30 surface-card rounded-2xl p-3 shadow-xl flex items-center justify-between gap-2"
-              style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom))' }}
+              style={{ bottom: 'calc(5rem + var(--sab))' }}
             >
               <div className="min-w-0">
                 <div className="font-semibold text-[14px] truncate">{selectedItem.title}</div>

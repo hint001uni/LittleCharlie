@@ -1,5 +1,7 @@
 /* Design tokens: Light = Powder Nursery baby blue; Dark = 3 AM warm charcoal */
 :root {
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --bg: #E6F2FA;
   --card: #FCFEFF;
   --card-2: #D4E8F6;

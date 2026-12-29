@@ -157,14 +157,14 @@ export function MoreTab() {
       {editChildOpen && activeChild && (
         <div
           className="fixed inset-0 z-50 flex flex-col max-w-[480px] mx-auto"
-          style={{ backgroundColor: 'var(--bg)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+          style={{ backgroundColor: 'var(--bg)', paddingBottom: 'var(--sab)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Edit Child Profile"
         >
           <header
             className="shrink-0 px-4 pb-2.5 flex items-center justify-between gap-2 border-b"
-            style={{ borderColor: 'var(--border)', paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)' }}
+            style={{ borderColor: 'var(--border)', paddingTop: 'calc(var(--sat) + 0.75rem)' }}
           >
             <button
               type="button"

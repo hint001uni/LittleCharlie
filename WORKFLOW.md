@@ -4,8 +4,14 @@
 - **Start:** `python scripts/kit.py start`
 - **Verify:** `python scripts/kit.py verify`
 - **Release:** `python scripts/kit.py release` (or `--tools` / `--docs`)
-- **Visual E2E Audit:** `npm run test:e2e` (iPhone 16 `393x852` + S26 Ultra `412x915`, Dark & Light, 5-year stress test)
+- **Visual E2E Audit:** `npm run test:e2e` (iPhone 15 Pro Max `430x932` + S26 Ultra `412x915`, Dark & Light, simulated safe-area geometry, 5-year stress test)
 - **Look & Feel Review Skill:** `uiux-review` (against `UI-CONTEXT.md`)
+
+## Automatic Pre-Release Critics
+Spawn fresh review critics before committing/releasing whenever a diff matches these triggers:
+- **Android Native & Edge-to-Edge Critic:** `android/**`, `capacitor.config.ts`, `src/app/AppContext.tsx` (theme/system bars), or `src/domain/timerNotifications.ts`. Checks `MainActivity` lifecycle/edge-to-edge order, `styles.xml` windowBackground/splash, synced `capacitor.config.json`, widget/notification persistence, and status/nav bar icon contrast.
+- **iOS PWA Safe-Area & Viewport Critic:** `index.html`, `public/manifest.webmanifest`, `src/index.css`, `src/styles/tokens.css`, `src/App.tsx`, or any full-screen modal/drawer (`src/features/modals/**`, `MoreTab.tsx`, `HealthTab.tsx`, `PhotoLightbox.tsx`). Checks additive top safe-area clearance (`var(--sat)`), bottom home-indicator clearance (`var(--sab)`), viewport height (`fixed inset-0` without `100dvh` conflict), and dynamic `theme-color`.
+- **UI/UX Release Gate (`uiux-review`):** Any user-visible UI change when `UI-CONTEXT.md` is present.
 
 ## Check Register
 | ID | Rule | Stage | Triggers | Mode |
