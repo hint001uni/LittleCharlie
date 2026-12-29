@@ -93,12 +93,14 @@ export function evaluateAbnormalityAlerts(params: {
     }
   }
 
-  // 4. Elevated temperature in last 12h
+  // 4. Elevated temperature in last 12h (AU RCH: <3 months with >= 38.0°C is always urgent)
+  const effectiveFeverThreshold =
+    ageMonths < 3 ? Math.min(params.rules.feverThresholdC, 38.0) : params.rules.feverThresholdC;
   let recentFever: TemperatureLog | undefined;
   let recentFeverMs = -Infinity;
   for (const t of params.temps) {
     const ms = Date.parse(t.timestampUtc);
-    if (ms >= twelveHoursAgo && t.tempC >= params.rules.feverThresholdC && ms > recentFeverMs) {
+    if (ms >= twelveHoursAgo && t.tempC >= effectiveFeverThreshold && ms > recentFeverMs) {
       recentFeverMs = ms;
       recentFever = t;
     }
@@ -109,7 +111,10 @@ export function evaluateAbnormalityAlerts(params: {
       severity: 'urgent',
       category: 'temp',
       title: `Elevated Temperature (${recentFever.tempC.toFixed(1)}°C)`,
-      detail: `Logged at threshold >= ${params.rules.feverThresholdC.toFixed(1)}°C within the last 12h.`
+      detail:
+        ageMonths < 3
+          ? `Baby is under 3 months with temp >= ${effectiveFeverThreshold.toFixed(1)}°C. Seek urgent medical assessment (000 / ED / Healthdirect 1800 022 222).`
+          : `Logged at threshold >= ${effectiveFeverThreshold.toFixed(1)}°C within the last 12h.`
     });
   }
 

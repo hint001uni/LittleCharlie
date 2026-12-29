@@ -255,7 +255,7 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
           {sleepTimerText && (
             <span
               className="px-3 py-1 rounded-full text-[14px] font-bold tabular shrink-0"
-              style={{ backgroundColor: '#FFFFFF', color: '#0E7490' }}
+              style={{ backgroundColor: 'var(--card)', color: 'var(--sleep)' }}
             >
               {sleepTimerText}
             </span>
@@ -273,7 +273,7 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
             <div className="flex items-center justify-between gap-1">
               <Baby className="w-6 h-6 opacity-85" strokeWidth={2} aria-hidden="true" />
               {nursingTimerText && (
-                <span className="px-2 py-0.5 rounded-full text-[12px] font-bold tabular" style={{ backgroundColor: '#FFFFFF', color: '#C2410C' }}>
+                <span className="px-2.5 py-0.5 rounded-full text-[13px] font-bold tabular" style={{ backgroundColor: 'var(--card)', color: 'var(--feed)' }}>
                   {nursingTimerText}
                 </span>
               )}

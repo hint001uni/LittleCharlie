@@ -178,16 +178,46 @@ Deno.serve(async (req) => {
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
   const admin = createClient(supabaseUrl, serviceKey);
 
+  function timingSafeEqualStr(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  function isAllowedWebPushEndpoint(endpoint: string): boolean {
+    try {
+      const url = new URL(endpoint);
+      if (url.protocol !== 'https:') return false;
+      const host = url.hostname.toLowerCase();
+      return (
+        host === 'web.push.apple.com' ||
+        host.endsWith('.push.apple.com') ||
+        host === 'fcm.googleapis.com' ||
+        host === 'updates.push.services.mozilla.com' ||
+        host === 'push.services.mozilla.com' ||
+        host.endsWith('.notify.windows.com')
+      );
+    } catch {
+      return false;
+    }
+  }
+
   // Verify caller is either the Supabase service/cron caller or an authenticated household user
   const authHeader = req.headers.get('Authorization') ?? '';
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const cronSecret = Deno.env.get('CRON_SECRET');
   const cronHeader = req.headers.get('X-Cron-Secret');
   let authorized = false;
-  if (bearer && bearer === serviceKey) {
+  let isPrivilegedCaller = false;
+  if (bearer && timingSafeEqualStr(bearer, serviceKey)) {
     authorized = true;
-  } else if (cronSecret && cronHeader && cronHeader === cronSecret) {
+    isPrivilegedCaller = true;
+  } else if (cronSecret && cronHeader && timingSafeEqualStr(cronHeader, cronSecret)) {
     authorized = true;
+    isPrivilegedCaller = true;
   } else if (bearer) {
     const { data: userData, error: authErr } = await admin.auth.getUser(bearer);
     if (!authErr && userData?.user) {
@@ -247,6 +277,10 @@ Deno.serve(async (req) => {
       return result.ok;
     }
 
+    if (!isAllowedWebPushEndpoint(sub.endpoint)) {
+      return false;
+    }
+
     try {
       await webpush.sendNotification(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
@@ -297,13 +331,25 @@ Deno.serve(async (req) => {
   }
 
   // Scheduled cron mode: dispatch due reminders
+  // Unprivileged user JWTs must scope dispatch to a specific householdId
+  if (!isPrivilegedCaller && !body.householdId) {
+    return new Response(JSON.stringify({ error: 'householdId required for user-triggered dispatch' }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    });
+  }
+
   const nowIso = new Date().toISOString();
-  const { data: reminders } = await admin
+  let remQuery = admin
     .from('push_reminders')
     .select('*')
     .is('sent_at', null)
     .lte('due_at', nowIso)
     .limit(50);
+  if (body.householdId) {
+    remQuery = remQuery.eq('household_id', body.householdId);
+  }
+  const { data: reminders } = await remQuery;
 
   let dispatched = 0;
   for (const rem of (reminders ?? []) as ReminderRow[]) {

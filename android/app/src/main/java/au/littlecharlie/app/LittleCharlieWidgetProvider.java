@@ -17,6 +17,57 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
     private static final String KEY_TITLE = "title";
     private static final String KEY_START_MS = "startMs";
     private static final String KEY_SUMMARY = "summary";
+    private static final String KEY_LAST_SLEEP = "lastSleep";
+    private static final String KEY_LAST_FEED = "lastFeed";
+
+    public static boolean isSleepActive(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return "lc-active-sleep".equals(prefs.getString(KEY_ACTIVE_TAG, "")) && prefs.getLong(KEY_START_MS, 0L) > 0L;
+    }
+
+    public static boolean isFeedActive(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return "lc-active-feed".equals(prefs.getString(KEY_ACTIVE_TAG, "")) && prefs.getLong(KEY_START_MS, 0L) > 0L;
+    }
+
+    private static String buildSummaryFromTimes(String lastSleep, String lastFeed) {
+        boolean hasSleep = lastSleep != null && !lastSleep.isEmpty();
+        boolean hasFeed = lastFeed != null && !lastFeed.isEmpty();
+        if (hasSleep && hasFeed) {
+            return "Sleep " + lastSleep + " · Feed " + lastFeed;
+        }
+        if (hasSleep) {
+            return "Last sleep " + lastSleep;
+        }
+        if (hasFeed) {
+            return "Last feed " + lastFeed;
+        }
+        return "No active timer · Tap to track";
+    }
+
+    public static void recordLastSleepTime(Context ctx, String timeText) {
+        if (timeText == null || timeText.isEmpty()) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String lastFeed = prefs.getString(KEY_LAST_FEED, "");
+        String summary = buildSummaryFromTimes(timeText, lastFeed);
+        prefs.edit()
+            .putString(KEY_LAST_SLEEP, timeText)
+            .putString(KEY_SUMMARY, summary)
+            .apply();
+        updateAllWidgets(ctx);
+    }
+
+    public static void recordLastFeedTime(Context ctx, String timeText) {
+        if (timeText == null || timeText.isEmpty()) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String lastSleep = prefs.getString(KEY_LAST_SLEEP, "");
+        String summary = buildSummaryFromTimes(lastSleep, timeText);
+        prefs.edit()
+            .putString(KEY_LAST_FEED, timeText)
+            .putString(KEY_SUMMARY, summary)
+            .apply();
+        updateAllWidgets(ctx);
+    }
 
     public static void setActiveTimer(Context ctx, String tag, String title, long startMs) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -60,12 +111,24 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
         updateAllWidgets(ctx);
     }
 
-    public static void saveSummary(Context ctx, String summary) {
+    public static void saveSummary(Context ctx, String summary, String lastSleep, String lastFeed) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String prev = prefs.getString(KEY_SUMMARY, "");
-        String next = summary != null ? summary : "";
-        if (next.equals(prev)) return;
-        prefs.edit().putString(KEY_SUMMARY, next).apply();
+        String prevSummary = prefs.getString(KEY_SUMMARY, "");
+        String prevSleep = prefs.getString(KEY_LAST_SLEEP, "");
+        String prevFeed = prefs.getString(KEY_LAST_FEED, "");
+        String nextSleep = lastSleep != null ? lastSleep : "";
+        String nextFeed = lastFeed != null ? lastFeed : "";
+        String nextSummary = (summary != null && !summary.isEmpty())
+            ? summary
+            : buildSummaryFromTimes(nextSleep, nextFeed);
+        if (nextSummary.equals(prevSummary) && nextSleep.equals(prevSleep) && nextFeed.equals(prevFeed)) {
+            return;
+        }
+        prefs.edit()
+            .putString(KEY_SUMMARY, nextSummary)
+            .putString(KEY_LAST_SLEEP, nextSleep)
+            .putString(KEY_LAST_FEED, nextFeed)
+            .apply();
         updateAllWidgets(ctx);
     }
 
@@ -111,9 +174,9 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_status, title);
             long elapsed = Math.max(0L, System.currentTimeMillis() - startMs);
             views.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime() - elapsed, null, true);
+            views.setTextColor(R.id.widget_chronometer, 0xFF38BDF8);
             views.setViewVisibility(R.id.widget_chronometer, View.VISIBLE);
-            views.setTextViewText(R.id.widget_idle_hint, summary);
-            views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
+            views.setViewVisibility(R.id.widget_idle_hint, View.GONE);
 
             views.setTextViewText(R.id.btn_widget_sleep, "Stop Sleep");
             views.setInt(R.id.btn_widget_sleep, "setBackgroundResource", R.drawable.widget_btn_stop);
@@ -126,11 +189,12 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_status, title);
             long elapsed = Math.max(0L, System.currentTimeMillis() - startMs);
             views.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime() - elapsed, null, true);
+            views.setTextColor(R.id.widget_chronometer, 0xFFFB923C);
             views.setViewVisibility(R.id.widget_chronometer, View.VISIBLE);
-            views.setTextViewText(R.id.widget_idle_hint, summary);
-            views.setViewVisibility(R.id.widget_idle_hint, View.VISIBLE);
+            views.setViewVisibility(R.id.widget_idle_hint, View.GONE);
 
-            views.setTextViewText(R.id.btn_widget_sleep, "Switch Side");
+            String switchLabel = (title != null && title.contains("(R)")) ? "Switch → L" : "Switch → R";
+            views.setTextViewText(R.id.btn_widget_sleep, switchLabel);
             views.setInt(R.id.btn_widget_sleep, "setBackgroundResource", R.drawable.widget_btn_idle);
             leftBtnIntent.setAction(TimerActionReceiver.ACTION_SWITCH_FEED);
 

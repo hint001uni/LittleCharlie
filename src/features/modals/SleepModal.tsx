@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pause, Pencil, Play, RotateCcw, Thermometer, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
 import { SleepwearGuide } from '@/features/health/SleepwearGuide';
-import { formatClockSeconds } from '@/domain/time';
+import { formatClockSeconds, formatDurationMinutes } from '@/domain/time';
 import {
   fromLocalDateTimeInput,
   getSleepElapsedSeconds,
@@ -34,6 +34,15 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
   const [togOpen, setTogOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const savingRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      savingRef.current = false;
+      setConfirmReset(false);
+    }
+  }, [open]);
 
   useBackClose(open, onClose);
   useBackClose(togOpen, () => setTogOpen(false));
@@ -120,41 +129,72 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
     }
   }
 
+  const previewStartIso = startEdited
+    ? fromLocalDateTimeInput(startStr)
+    : (activeSleep?.startUtc ?? fromLocalDateTimeInput(startStr));
+  const previewEndIso = fromLocalDateTimeInput(endStr);
+  const showEndField = isPaused || isEditingCompleted || !activeSleep;
+  const endBeforeStart = Boolean(
+    showEndField &&
+      previewStartIso &&
+      previewEndIso &&
+      Date.parse(previewEndIso) < Date.parse(previewStartIso)
+  );
+  const previewDurationMins =
+    showEndField && previewStartIso && previewEndIso && !endBeforeStart
+      ? Math.max(0, Math.round((Date.parse(previewEndIso) - Date.parse(previewStartIso)) / 60000))
+      : null;
+
+  function bumpEndNextDay() {
+    if (!previewEndIso) return;
+    const nextDay = new Date(Date.parse(previewEndIso) + 24 * 3600 * 1000).toISOString();
+    setEndStr(toLocalDateTimeInput(nextDay));
+    setEndEdited(true);
+  }
+
   async function handleSave() {
+    if (savingRef.current) return;
+    if (endBeforeStart && (isEditingCompleted || isPaused || !activeSleep)) {
+      showToast('End time is before start time. Tap +1 day for overnight.');
+      return;
+    }
+    savingRef.current = true;
     const nowIso = new Date().toISOString();
     const parsedStart = startEdited
       ? (fromLocalDateTimeInput(startStr) ?? nowIso)
       : (activeSleep?.startUtc ?? nowIso);
     const parsedEnd = fromLocalDateTimeInput(endStr) ?? nowIso;
     if (isEditingCompleted && activeSleep) {
+      onClose();
       await updateSleep(activeSleep.id, {
         startUtc: parsedStart,
         endUtc: Date.parse(parsedEnd) >= Date.parse(parsedStart) ? parsedEnd : parsedStart,
         kind,
         notes: notes.trim() || undefined
       });
-      onClose();
       return;
     }
     if (activeSleep) {
       const rawEnd = isPaused ? (endEdited ? parsedEnd : (activeSleep.pausedAtUtc ?? parsedEnd)) : nowIso;
       const safeEnd = Date.parse(rawEnd) >= Date.parse(parsedStart) ? rawEnd : parsedStart;
+      void clearActiveTimerNotification('lc-active-sleep');
+      onClose();
       await saveSleep(activeSleep.id, {
         startUtc: parsedStart,
         endUtc: safeEnd,
         kind,
         notes: notes.trim() || undefined
       });
-      await clearActiveTimerNotification('lc-active-sleep');
-      onClose();
       return;
     }
     // Do not start a timer when pressing Save if timer was never started and no manual times were entered
     if (!startEdited && !endEdited) {
+      savingRef.current = false;
       showToast('Timer not started, nothing to log');
       return;
     }
     // Manual sleep entry when user explicitly edited Start/End times
+    onClose();
     const created = await startSleep(kind, parsedStart);
     if (created) {
       await saveSleep(created.id, {
@@ -164,7 +204,6 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
         notes: notes.trim() || undefined
       });
     }
-    onClose();
   }
 
   return (
@@ -190,8 +229,9 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
             <button
               key={k}
               type="button"
+              aria-pressed={kind === k}
               onClick={() => setKind(k)}
-              className="px-2.5 py-1.5 rounded-lg text-[13px] font-medium capitalize min-h-[36px]"
+              className="px-3 py-2 rounded-lg text-[13px] font-medium capitalize min-h-[44px]"
               style={kind === k ? { backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' } : { color: 'var(--muted)' }}
             >
               {k}
@@ -216,20 +256,39 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
             />
           </div>
 
-          {(isPaused || isEditingCompleted || !activeSleep) && (
-            <div className="flex items-center justify-between gap-3 py-2 border-b" style={{ borderColor: 'var(--border)' }}>
-              <label htmlFor="sleep-end-input" style={{ color: 'var(--muted)' }}>End Time</label>
-              <input
-                id="sleep-end-input"
-                type="datetime-local"
-                value={endStr}
-                onChange={(e) => {
-                  setEndStr(e.target.value);
-                  setEndEdited(true);
-                }}
-                className="bg-transparent text-right font-medium tabular outline-none min-h-[40px]"
-                style={{ color: 'var(--sleep)' }}
-              />
+          {showEndField && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3 py-2 border-b" style={{ borderColor: 'var(--border)' }}>
+                <label htmlFor="sleep-end-input" style={{ color: 'var(--muted)' }}>End Time</label>
+                <input
+                  id="sleep-end-input"
+                  type="datetime-local"
+                  value={endStr}
+                  onChange={(e) => {
+                    setEndStr(e.target.value);
+                    setEndEdited(true);
+                  }}
+                  className="bg-transparent text-right font-medium tabular outline-none min-h-[44px]"
+                  style={{ color: 'var(--sleep)' }}
+                />
+              </div>
+              {endBeforeStart ? (
+                <div className="flex items-center justify-between gap-2 text-[13px] px-2.5 py-2 rounded-xl" style={{ backgroundColor: 'var(--alert-soft, rgba(239,68,68,0.12))', color: 'var(--alert)' }}>
+                  <span>End time is before start time</span>
+                  <button
+                    type="button"
+                    onClick={bumpEndNextDay}
+                    className="btn-press px-2.5 py-1.5 rounded-lg font-semibold min-h-[36px]"
+                    style={{ backgroundColor: 'var(--alert)', color: '#FFFFFF' }}
+                  >
+                    +1 day
+                  </button>
+                </div>
+              ) : previewDurationMins !== null && (isEditingCompleted || endEdited || startEdited) ? (
+                <div className="text-[13px] font-medium tabular" style={{ color: 'var(--muted)' }}>
+                  Duration: <span style={{ color: 'var(--text)' }}>{formatDurationMinutes(previewDurationMins)}</span>
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -302,14 +361,18 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
               <button
                 type="button"
                 onClick={async () => {
-                  await discardSleep(activeSleep.id);
-                  await clearActiveTimerNotification('lc-active-sleep');
+                  if (!confirmReset) {
+                    setConfirmReset(true);
+                    return;
+                  }
+                  void clearActiveTimerNotification('lc-active-sleep');
                   onClose();
+                  await discardSleep(activeSleep.id);
                 }}
                 className="btn-press px-3 py-2 rounded-xl flex items-center gap-1.5 text-[14px] font-medium min-h-[44px]"
-                style={{ color: 'var(--sleep)' }}
+                style={{ color: 'var(--alert)' }}
               >
-                <RotateCcw className="w-4 h-4" /> Reset
+                <RotateCcw className="w-4 h-4" /> {confirmReset ? 'Tap again to reset' : 'Reset'}
               </button>
             ) : isEditingCompleted && activeSleep ? (
               <button

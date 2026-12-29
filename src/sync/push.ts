@@ -390,7 +390,11 @@ export async function sendPartnerTimerPush(params: {
     }
     // Trigger immediate delivery to partner devices (excluding this originating phone)
     void client.functions.invoke('send-push', {
-      body: { mode: 'cron', ...(excludeEndpoint ? { excludeEndpoint } : {}) }
+      body: {
+        mode: 'cron',
+        householdId: params.householdId,
+        ...(excludeEndpoint ? { excludeEndpoint } : {})
+      }
     });
   } catch {
     // Offline-first: never block local logging

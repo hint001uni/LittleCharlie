@@ -72,4 +72,36 @@ describe('SleepModal regressions', () => {
     const [, patch] = mockUpdateSleep.mock.calls[0];
     expect(patch.startUtc).toBe('2026-12-14T12:40:00.000Z');
   });
+
+  it('closes immediately and triggers saveSleep without waiting on slow persistence', () => {
+    let resolveSave!: () => void;
+    mockSaveSleep.mockImplementation(
+      () => new Promise<void>((resolve) => { resolveSave = resolve; })
+    );
+    mockSleeps = [
+      {
+        id: 'sl-overnight',
+        childId: 'c1',
+        kind: 'night',
+        startUtc: '2026-12-28T13:00:00.000Z',
+        pausedTotalSeconds: 0,
+        updatedAt: '2026-12-28T13:00:00.000Z'
+      }
+    ];
+    vi.setSystemTime(new Date('2026-12-28T22:00:00.000Z'));
+    const onClose = vi.fn();
+
+    render(<SleepModal open={true} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockSaveSleep).toHaveBeenCalledTimes(1);
+    expect(mockSaveSleep).toHaveBeenCalledWith('sl-overnight', {
+      startUtc: '2026-12-28T13:00:00.000Z',
+      endUtc: '2026-12-28T22:00:00.000Z',
+      kind: 'night',
+      notes: undefined
+    });
+    resolveSave();
+  });
 });

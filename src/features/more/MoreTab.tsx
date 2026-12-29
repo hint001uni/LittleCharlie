@@ -17,7 +17,7 @@ import {
 } from '@/domain/timerNotifications';
 import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/types/models';
 
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.11';
 const ANDROID_APK_URL = 'https://github.com/hint001uni/LittleCharlie/releases/download/android-latest/LittleCharlie.apk';
 
 export function MoreTab() {
@@ -41,6 +41,7 @@ export function MoreTab() {
 
   const [passphrase, setPassphrase] = useState('');
   const [authError, setAuthError] = useState('');
+  const [isUnlocking, setIsUnlocking] = useState(false);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -282,11 +283,16 @@ export function MoreTab() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (isUnlocking || !passphrase.trim()) return;
               setAuthError('');
-              if (!passphrase.trim()) return;
-              const res = await unlockFamilySync(passphrase.trim());
-              if (!res.ok) setAuthError(res.error ?? 'Could not unlock cloud sync');
-              else setPassphrase('');
+              setIsUnlocking(true);
+              try {
+                const res = await unlockFamilySync(passphrase.trim());
+                if (!res.ok) setAuthError(res.error ?? 'Could not unlock cloud sync');
+                else setPassphrase('');
+              } finally {
+                setIsUnlocking(false);
+              }
             }}
             className="space-y-2"
           >
@@ -302,14 +308,16 @@ export function MoreTab() {
                 onChange={(e) => setPassphrase(e.target.value)}
                 placeholder="Family passphrase"
                 aria-label="Family passphrase"
+                disabled={isUnlocking}
                 className="flex-1 px-3 py-2 rounded-xl surface-subtle min-h-[44px]"
               />
               <button
                 type="submit"
-                className="btn-press px-3.5 py-2 rounded-xl font-semibold min-h-[44px]"
+                disabled={isUnlocking}
+                className="btn-press px-3.5 py-2 rounded-xl font-semibold min-h-[44px] disabled:opacity-60"
                 style={{ backgroundColor: 'var(--sleep-btn-bg)', color: 'var(--sleep-btn-fg)' }}
               >
-                Unlock
+                {isUnlocking ? 'Unlocking...' : 'Unlock'}
               </button>
             </div>
             {authError && <div style={{ color: 'var(--alert)' }}>{authError}</div>}

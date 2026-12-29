@@ -23,6 +23,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.firebase.messaging.FirebaseMessaging;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -55,25 +58,23 @@ public class TimerNotificationPlugin extends Plugin {
         try {
             JSONArray queue = new JSONArray(prefs.getString(KEY_PENDING_QUEUE, "[]"));
             JSONObject item = new JSONObject();
+            item.put("id", UUID.randomUUID().toString());
             item.put("action", action);
             item.put("timestampMs", timestampMs);
             queue.put(item);
-            prefs.edit().putString(KEY_PENDING_QUEUE, queue.toString()).apply();
+            prefs.edit().putString(KEY_PENDING_QUEUE, queue.toString()).commit();
         } catch (Exception ignored) {
             // Ignore serialization errors
         }
     }
 
-    public static boolean dispatchActionIfLoaded(String action, long timestampMs) {
+    public static void notifyPendingActionsAvailable() {
         TimerNotificationPlugin inst = activeInstance;
         if (inst != null && inst.hasListeners("timerAction")) {
             JSObject data = new JSObject();
-            data.put("action", action);
-            data.put("timestampMs", timestampMs);
+            data.put("pending", true);
             inst.notifyListeners("timerAction", data, false);
-            return true;
         }
-        return false;
     }
 
     private static int notificationIdForTag(String tag) {
@@ -176,30 +177,76 @@ public class TimerNotificationPlugin extends Plugin {
     @PluginMethod
     public void updateWidgetSummary(PluginCall call) {
         String summary = call.getString("summary", "");
-        LittleCharlieWidgetProvider.saveSummary(getContext(), summary);
+        String lastSleep = call.getString("lastSleep", "");
+        String lastFeed = call.getString("lastFeed", "");
+        LittleCharlieWidgetProvider.saveSummary(getContext(), summary, lastSleep, lastFeed);
         call.resolve();
     }
 
     @PluginMethod
-    public void consumePendingActions(PluginCall call) {
-        String raw;
+    public void peekPendingActions(PluginCall call) {
+        JSArray out = new JSArray();
         synchronized (TimerNotificationPlugin.class) {
             SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
-            raw = prefs.getString(KEY_PENDING_QUEUE, "[]");
-            prefs.edit().remove(KEY_PENDING_QUEUE).apply();
-        }
-        JSArray out = new JSArray();
-        try {
-            JSONArray arr = new JSONArray(raw);
-            for (int i = 0; i < arr.length(); i++) {
-                out.put(arr.getJSONObject(i));
+            String raw = prefs.getString(KEY_PENDING_QUEUE, "[]");
+            try {
+                JSONArray arr = new JSONArray(raw);
+                boolean mutated = false;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.getJSONObject(i);
+                    if (!item.has("id") || item.optString("id", "").isEmpty()) {
+                        item.put("id", UUID.randomUUID().toString());
+                        mutated = true;
+                    }
+                    out.put(item);
+                }
+                if (mutated) {
+                    prefs.edit().putString(KEY_PENDING_QUEUE, arr.toString()).commit();
+                }
+            } catch (Exception ignored) {
+                // Ignore
             }
-        } catch (Exception ignored) {
-            // Ignore
         }
         JSObject ret = new JSObject();
         ret.put("actions", out);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void ackPendingActions(PluginCall call) {
+        JSArray idsArr = call.getArray("ids");
+        Set<String> ackIds = new HashSet<>();
+        if (idsArr != null) {
+            for (int i = 0; i < idsArr.length(); i++) {
+                String id = idsArr.optString(i, "");
+                if (!id.isEmpty()) ackIds.add(id);
+            }
+        }
+        if (!ackIds.isEmpty()) {
+            synchronized (TimerNotificationPlugin.class) {
+                SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+                String raw = prefs.getString(KEY_PENDING_QUEUE, "[]");
+                try {
+                    JSONArray arr = new JSONArray(raw);
+                    JSONArray remaining = new JSONArray();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject item = arr.getJSONObject(i);
+                        String id = item.optString("id", "");
+                        if (!ackIds.contains(id)) {
+                            remaining.put(item);
+                        }
+                    }
+                    if (remaining.length() == 0) {
+                        prefs.edit().remove(KEY_PENDING_QUEUE).commit();
+                    } else {
+                        prefs.edit().putString(KEY_PENDING_QUEUE, remaining.toString()).commit();
+                    }
+                } catch (Exception ignored) {
+                    // Ignore
+                }
+            }
+        }
+        call.resolve();
     }
 
     @PluginMethod

@@ -53,17 +53,26 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || './';
+  const rawUrl = (event.notification.data && event.notification.data.url) || './';
+  let safeUrl = self.registration.scope;
+  try {
+    const resolved = new URL(rawUrl, self.registration.scope);
+    if (resolved.origin === self.location.origin) {
+      safeUrl = resolved.href;
+    }
+  } catch {
+    safeUrl = self.registration.scope;
+  }
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if ('focus' in client) {
+        if (client.url && client.url.startsWith(self.location.origin) && 'focus' in client) {
           return client.focus();
         }
       }
       if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
+        return self.clients.openWindow(safeUrl);
       }
       return undefined;
     })

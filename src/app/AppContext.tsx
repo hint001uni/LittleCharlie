@@ -6,6 +6,7 @@ import {
   flushSyncQueue,
   getCloudAuthState,
   isCloudConfigured,
+  markLocalWrite,
   pullFromSupabase,
   signInWithFamilyPassphrase,
   signOutFamily,
@@ -376,16 +377,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const lastFeed = feeds
         .filter((f) => Boolean(f.endUtc) || f.mode !== 'breast')
         .sort((a, b) => Date.parse(b.endUtc ?? b.startUtc) - Date.parse(a.endUtc ?? a.startUtc))[0];
-      const parts: string[] = [];
-      if (lastEndedSleep) parts.push(`Last sleep ${formatLocalTime(lastEndedSleep.endUtc ?? lastEndedSleep.startUtc)}`);
-      if (lastFeed) parts.push(`Last feed ${formatLocalTime(lastFeed.endUtc ?? lastFeed.startUtc)}`);
-      updateNativeWidgetSummary(parts.length > 0 ? parts.join(' · ') : 'No active timer · Tap to track');
+      const lastSleepStr = lastEndedSleep ? formatLocalTime(lastEndedSleep.endUtc ?? lastEndedSleep.startUtc) : '';
+      const lastFeedStr = lastFeed ? formatLocalTime(lastFeed.endUtc ?? lastFeed.startUtc) : '';
+      const summary =
+        lastSleepStr && lastFeedStr
+          ? `Sleep ${lastSleepStr} · Feed ${lastFeedStr}`
+          : lastSleepStr
+            ? `Last sleep ${lastSleepStr}`
+            : lastFeedStr
+              ? `Last feed ${lastFeedStr}`
+              : 'No active timer · Tap to track';
+      updateNativeWidgetSummary(summary, lastSleepStr, lastFeedStr);
     }
   }, [sleeps, feeds]);
 
   const activeChild = childrenList.find((c) => c.id === settings.activeChildId) ?? childrenList[0] ?? null;
 
   const bumpSync = useCallback(async (table: string, id: string, op: 'upsert' | 'delete', payload?: unknown) => {
+    markLocalWrite(table, id);
     if (!isCloudConfigured()) return;
     await queueSync(table, id, op, payload);
     if (cloudAuth.signedIn) {
@@ -486,7 +495,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // --- Sleep lifecycle ---
   const startSleep = useCallback(async (kind?: 'nap' | 'night', startUtc?: string) => {
     if (!activeChild) return undefined;
-    const existing = sleeps.find((s) => !s.endUtc);
+    const existing = sleeps.find((s) => !s.endUtc) ?? (await db.sleeps.toArray()).find((s) => !s.endUtc);
     if (existing) return existing;
     const now = new Date().toISOString();
     const start = startUtc ?? now;
@@ -573,12 +582,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [sleeps, bumpSync]);
 
   const discardSleep = useCallback(async (id: string) => {
-    await db.sleeps.delete(id);
+    const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
+    void clearActiveTimerNotification('lc-active-sleep');
     setSleeps((prev) => prev.filter((s) => s.id !== id));
+    await db.sleeps.delete(id);
     await bumpSync('sleeps', id, 'delete');
     if (activeChild) void cancelPushReminder(`nap-${activeChild.id}`);
-    showToast('Sleep timer reset');
-  }, [activeChild, bumpSync, showToast]);
+    showToast('Sleep timer reset', existing ? async () => {
+      await db.sleeps.put(existing);
+      setSleeps((prev) => (prev.some((s) => s.id === id) ? prev : [...prev, existing]));
+      await bumpSync('sleeps', id, 'upsert', existing);
+    } : undefined);
+  }, [activeChild, sleeps, bumpSync, showToast]);
 
   const saveSleep = useCallback(async (id: string, patch?: Partial<Pick<SleepLog, 'startUtc' | 'endUtc' | 'kind' | 'notes'>>) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
@@ -592,9 +607,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       pausedAtUtc: undefined,
       updatedAt: now
     };
+    // Stop active timer UI, notification, and widget immediately before DB/sync I/O
+    void clearActiveTimerNotification('lc-active-sleep');
+    setSleeps((prev) => (prev.some((s) => s.id === id) ? prev.map((s) => (s.id === id ? updated : s)) : [...prev, updated]));
     await db.sleeps.put(updated);
-    const nextSleeps = sleeps.map((s) => (s.id === id ? updated : s));
-    setSleeps(nextSleeps);
+    const nextSleeps = sleeps.some((s) => s.id === id)
+      ? sleeps.map((s) => (s.id === id ? updated : s))
+      : [...sleeps, updated];
     await bumpSync('sleeps', id, 'upsert', updated);
     if (cloudAuth.signedIn && !existing.endUtc) {
       const totalMins = Math.max(
@@ -765,9 +784,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const existing = feeds.find((f) => f.id === id) ?? (await db.feeds.get(id));
     if (!existing) return;
     const now = new Date().toISOString();
-    const nowMs = Date.parse(now);
-    const finalLeft = getNursingSideSeconds(existing, 'L', nowMs);
-    const finalRight = getNursingSideSeconds(existing, 'R', nowMs);
+    const finalEnd = patch?.endUtc ?? now;
+    const endMs = Date.parse(finalEnd);
+    const finalLeft = getNursingSideSeconds(existing, 'L', Number.isFinite(endMs) ? endMs : Date.parse(now));
+    const finalRight = getNursingSideSeconds(existing, 'R', Number.isFinite(endMs) ? endMs : Date.parse(now));
     const sideSummary: BreastSide = finalLeft > 0 && finalRight > 0 ? 'both' : finalRight > finalLeft ? 'R' : 'L';
     const updated: FeedLog = {
       ...existing,
@@ -777,11 +797,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activeSide: null,
       activeSideStartedUtc: undefined,
       side: sideSummary,
-      endUtc: patch?.endUtc ?? now,
+      endUtc: finalEnd,
       updatedAt: now
     };
+    void clearActiveTimerNotification('lc-active-feed');
+    setFeeds((prev) => (prev.some((f) => f.id === id) ? prev.map((f) => (f.id === id ? updated : f)) : [...prev, updated]));
     await db.feeds.put(updated);
-    setFeeds((prev) => prev.map((f) => (f.id === id ? updated : f)));
     await bumpSync('feeds', id, 'upsert', updated);
     if (cloudAuth.signedIn && !existing.endUtc) {
       const totalMins = Math.max(1, Math.round((finalLeft + finalRight) / 60));
@@ -801,11 +822,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [feeds, settings.householdId, cloudAuth.signedIn, bumpSync, showToast]);
 
   const discardFeed = useCallback(async (id: string) => {
-    await db.feeds.delete(id);
+    const existing = feeds.find((f) => f.id === id) ?? (await db.feeds.get(id));
+    void clearActiveTimerNotification('lc-active-feed');
     setFeeds((prev) => prev.filter((f) => f.id !== id));
+    await db.feeds.delete(id);
     await bumpSync('feeds', id, 'delete');
-    showToast('Feeding timer reset');
-  }, [bumpSync, showToast]);
+    showToast('Feeding timer reset', existing ? async () => {
+      await db.feeds.put(existing);
+      setFeeds((prev) => (prev.some((f) => f.id === id) ? prev : [...prev, existing]));
+      await bumpSync('feeds', id, 'upsert', existing);
+    } : undefined);
+  }, [feeds, bumpSync, showToast]);
 
   // Auto-prompt & keep native Android FCM token in sync with Supabase (handles rotation & re-registration)
   useEffect(() => {
@@ -1499,9 +1526,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         exportBackup: exportAllDataJson,
         importBackup: async (json: string) => {
           await importAllDataJson(json);
+          const importedSettings = mergeSettings(await db.settings.get('default'));
           if (cloudAuth.signedIn) {
             await enqueueAllLocalForSync();
-            const res = await flushSyncQueue(settings.householdId);
+            const res = await flushSyncQueue(importedSettings.householdId);
             setPendingSyncCount(res.remaining);
           }
           await reloadAll();

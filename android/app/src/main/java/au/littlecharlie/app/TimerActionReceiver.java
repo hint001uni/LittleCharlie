@@ -27,6 +27,9 @@ public class TimerActionReceiver extends BroadcastReceiver {
 
         String mapped = null;
         if (ACTION_START_SLEEP.equals(action)) {
+            if (LittleCharlieWidgetProvider.isFeedActive(context)) {
+                LittleCharlieWidgetProvider.recordLastFeedTime(context, formatLocalTime(nowMs));
+            }
             TimerNotificationPlugin.clearActiveTimerNotification(context, "lc-active-feed");
             String title = "Sleeping · since " + formatLocalTime(nowMs);
             TimerNotificationPlugin.showActiveTimerNotification(
@@ -38,9 +41,13 @@ public class TimerActionReceiver extends BroadcastReceiver {
             );
             mapped = "start_sleep";
         } else if (ACTION_STOP_SLEEP.equals(action)) {
+            LittleCharlieWidgetProvider.recordLastSleepTime(context, formatLocalTime(nowMs));
             TimerNotificationPlugin.clearActiveTimerNotification(context, "lc-active-sleep");
             mapped = "stop_sleep";
         } else if (ACTION_START_FEED.equals(action)) {
+            if (LittleCharlieWidgetProvider.isSleepActive(context)) {
+                LittleCharlieWidgetProvider.recordLastSleepTime(context, formatLocalTime(nowMs));
+            }
             TimerNotificationPlugin.clearActiveTimerNotification(context, "lc-active-sleep");
             String title = "Nursing (L) · since " + formatLocalTime(nowMs);
             TimerNotificationPlugin.showActiveTimerNotification(
@@ -52,6 +59,7 @@ public class TimerActionReceiver extends BroadcastReceiver {
             );
             mapped = "start_feed";
         } else if (ACTION_STOP_FEED.equals(action)) {
+            LittleCharlieWidgetProvider.recordLastFeedTime(context, formatLocalTime(nowMs));
             TimerNotificationPlugin.clearActiveTimerNotification(context, "lc-active-feed");
             mapped = "stop_feed";
         } else if (ACTION_SWITCH_FEED.equals(action)) {
@@ -69,11 +77,9 @@ public class TimerActionReceiver extends BroadcastReceiver {
 
         if (mapped == null) return;
 
-        // Run silently without launching MainActivity: dispatch directly if JS bridge is alive,
-        // otherwise queue the timestamped action in SharedPreferences for replay on next app open.
-        boolean delivered = TimerNotificationPlugin.dispatchActionIfLoaded(mapped, nowMs);
-        if (!delivered) {
-            TimerNotificationPlugin.enqueuePendingAction(context, mapped, nowMs);
-        }
+        // Always persist to SharedPreferences first (with synchronous commit) so actions survive
+        // overnight/frozen background WebViews and process kills, then nudge JS to drain & ack.
+        TimerNotificationPlugin.enqueuePendingAction(context, mapped, nowMs);
+        TimerNotificationPlugin.notifyPendingActionsAvailable();
     }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pause, Pencil, Play, RotateCcw, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
@@ -41,12 +41,16 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
   const [startStr, setStartStr] = useState('');
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const savingRef = useRef(false);
 
   useBackClose(open, onClose);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     if (!open) return;
+    savingRef.current = false;
+    setConfirmReset(false);
     if (editing) {
       setTab(editing.mode === 'breast' ? 'nursing' : 'bottle');
       if (editing.mode === 'expressed') setBottleType('expressed');
@@ -85,33 +89,37 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
   const lastHintSide = activeNursing?.lastSide ?? lastCompletedNursing?.lastSide ?? (lastCompletedNursing?.side === 'R' ? 'R' : lastCompletedNursing?.side === 'L' ? 'L' : undefined);
 
   async function handleSave() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     const nowIso = new Date().toISOString();
     const parsedStart = fromLocalDateTimeInput(startStr) ?? nowIso;
     if (editing) {
       const startIso = startStr === toLocalDateTimeInput(editing.startUtc) ? editing.startUtc : parsedStart;
+      onClose();
       await updateFeed(editing.id, {
         startUtc: startIso,
         mode: tab === 'nursing' ? 'breast' : bottleType,
         amountMl: tab === 'bottle' ? amountMl : undefined,
         notes: notes.trim() || undefined
       });
-      onClose();
       return;
     }
 
     if (tab === 'nursing') {
       if (activeNursing) {
         const startIso = startStr === toLocalDateTimeInput(activeNursing.startUtc) ? activeNursing.startUtc : parsedStart;
+        void clearActiveTimerNotification('lc-active-feed');
+        onClose();
         await saveNursingFeed(activeNursing.id, { startUtc: startIso, notes: notes.trim() || undefined });
-        await clearActiveTimerNotification('lc-active-feed');
+      } else {
+        onClose();
       }
-      onClose();
       return;
     }
 
     const bottleStart = startStr === toLocalDateTimeInput(nowIso) ? nowIso : parsedStart;
-    await logBottleFeed(bottleType, amountMl, bottleStart, notes.trim() || undefined);
     onClose();
+    await logBottleFeed(bottleType, amountMl, bottleStart, notes.trim() || undefined);
   }
 
   return (
@@ -305,14 +313,18 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
               <button
                 type="button"
                 onClick={async () => {
-                  await discardFeed(activeNursing.id);
-                  await clearActiveTimerNotification('lc-active-feed');
+                  if (!confirmReset) {
+                    setConfirmReset(true);
+                    return;
+                  }
+                  void clearActiveTimerNotification('lc-active-feed');
                   onClose();
+                  await discardFeed(activeNursing.id);
                 }}
                 className="btn-press px-3 py-2 rounded-xl flex items-center gap-1.5 text-[14px] font-medium min-h-[44px]"
-                style={{ color: 'var(--feed)' }}
+                style={{ color: 'var(--alert)' }}
               >
-                <RotateCcw className="w-4 h-4" /> Reset
+                <RotateCcw className="w-4 h-4" /> {confirmReset ? 'Tap again to reset' : 'Reset'}
               </button>
             ) : editing ? (
               <button

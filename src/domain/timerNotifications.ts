@@ -4,13 +4,14 @@ import { formatLocalTime } from './time';
 interface TimerNotificationPluginApi {
   showTimer(options: { tag: string; title: string; body: string; startMs: number }): Promise<void>;
   clearTimer(options: { tag: string }): Promise<void>;
-  updateWidgetSummary(options: { summary: string }): Promise<void>;
+  updateWidgetSummary(options: { summary: string; lastSleep?: string; lastFeed?: string }): Promise<void>;
   isIgnoringBatteryOptimizations(): Promise<{ ignoring: boolean }>;
   requestIgnoreBatteryOptimizations(): Promise<void>;
-  consumePendingActions(): Promise<{ actions?: Array<{ action: string; timestampMs?: number }> }>;
+  peekPendingActions(): Promise<{ actions?: QueuedNativeAction[] }>;
+  ackPendingActions(options: { ids: string[] }): Promise<void>;
   addListener(
     eventName: 'timerAction',
-    listenerFunc: (data: { action: string; timestampMs?: number }) => void
+    listenerFunc: (data: { pending?: boolean; action?: string; timestampMs?: number }) => void
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -21,9 +22,15 @@ export interface NativeTimerActionEvent {
   timestampMs?: number;
 }
 
-export function updateNativeWidgetSummary(summary: string): void {
+export interface QueuedNativeAction {
+  id?: string;
+  action: string;
+  timestampMs?: number;
+}
+
+export function updateNativeWidgetSummary(summary: string, lastSleep?: string, lastFeed?: string): void {
   if (!Capacitor.isNativePlatform()) return;
-  void NativeTimerNotification.updateWidgetSummary({ summary }).catch(() => {});
+  void NativeTimerNotification.updateWidgetSummary({ summary, lastSleep, lastFeed }).catch(() => {});
 }
 
 export async function isIgnoringBatteryOptimizations(): Promise<boolean> {
@@ -45,53 +52,86 @@ export async function requestIgnoreBatteryOptimizations(): Promise<void> {
   }
 }
 
+export function createPendingActionDrainer(deps: {
+  peek: () => Promise<QueuedNativeAction[]>;
+  ack: (ids: string[]) => Promise<void>;
+  onAction: (event: NativeTimerActionEvent) => Promise<void> | void;
+}) {
+  let disposed = false;
+  let chain = Promise.resolve();
+  const seenIds = new Set<string>();
+
+  const drain = (): Promise<void> => {
+    chain = chain
+      .then(async () => {
+        if (disposed) return;
+        const actions = await deps.peek();
+        if (disposed || !Array.isArray(actions) || actions.length === 0) return;
+        for (const item of actions) {
+          if (disposed || !item?.action) continue;
+          const id = typeof item.id === 'string' && item.id.length > 0 ? item.id : undefined;
+          if (id && seenIds.has(id)) continue;
+          if (id) seenIds.add(id);
+          try {
+            await deps.onAction({
+              action: item.action as NativeTimerAction,
+              timestampMs: typeof item.timestampMs === 'number' ? item.timestampMs : undefined
+            });
+            if (id) {
+              await deps.ack([id]);
+            }
+          } catch {
+            // Release id so a later drain retries if DB/handler failed before committing
+            if (id) seenIds.delete(id);
+          }
+        }
+      })
+      .catch(() => {});
+    return chain;
+  };
+
+  return {
+    drain,
+    dispose: () => {
+      disposed = true;
+    }
+  };
+}
+
 export function subscribeNativeTimerActions(
   onAction: (event: NativeTimerActionEvent) => Promise<void> | void
 ): () => void {
   if (!Capacitor.isNativePlatform()) return () => {};
   let disposed = false;
   let removeHandle: (() => Promise<void>) | null = null;
-  let chain = Promise.resolve();
 
-  const enqueue = (ev: NativeTimerActionEvent) => {
-    chain = chain.then(async () => {
-      if (!disposed) {
-        await onAction(ev);
-      }
-    }).catch(() => {});
-  };
+  const drainer = createPendingActionDrainer({
+    peek: async () => {
+      const res = await NativeTimerNotification.peekPendingActions();
+      return Array.isArray(res?.actions) ? res.actions : [];
+    },
+    ack: async (ids) => {
+      await NativeTimerNotification.ackPendingActions({ ids });
+    },
+    onAction
+  });
 
-  const drainPending = () => {
-    void NativeTimerNotification.consumePendingActions()
-      .then(({ actions }) => {
-        if (disposed || !Array.isArray(actions)) return;
-        for (const item of actions) {
-          if (item?.action) {
-            enqueue({
-              action: item.action as NativeTimerAction,
-              timestampMs: typeof item.timestampMs === 'number' ? item.timestampMs : undefined
-            });
-          }
-        }
-      })
-      .catch(() => {});
-  };
-
-  drainPending();
+  void drainer.drain();
 
   const onVisibility = () => {
     if (document.visibilityState === 'visible') {
-      drainPending();
+      void drainer.drain();
     }
   };
+  const onFocus = () => {
+    void drainer.drain();
+  };
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('focus', onFocus);
 
-  void NativeTimerNotification.addListener('timerAction', (data) => {
-    if (!disposed && data?.action) {
-      enqueue({
-        action: data.action as NativeTimerAction,
-        timestampMs: typeof data.timestampMs === 'number' ? data.timestampMs : undefined
-      });
+  void NativeTimerNotification.addListener('timerAction', () => {
+    if (!disposed) {
+      void drainer.drain();
     }
   })
     .then((handle) => {
@@ -105,7 +145,9 @@ export function subscribeNativeTimerActions(
 
   return () => {
     disposed = true;
+    drainer.dispose();
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('focus', onFocus);
     if (removeHandle) void removeHandle();
   };
 }

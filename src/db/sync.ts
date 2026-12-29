@@ -4,6 +4,20 @@ import type { SyncQueueItem } from '@/types/models';
 
 let cachedClient: SupabaseClient | null = null;
 let flushInFlight: Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase' }> | null = null;
+const recentLocalWrites = new Map<string, number>();
+const LOCAL_WRITE_IMMUNITY_MS = 15_000;
+
+export function markLocalWrite(table: string, recordId: string, nowMs: number = Date.now()): void {
+  recentLocalWrites.set(`${table}:${recordId}`, nowMs);
+}
+
+export function isRecentlyWrittenLocally(key: string, nowMs: number = Date.now()): boolean {
+  const ts = recentLocalWrites.get(key);
+  if (ts === undefined) return false;
+  if (nowMs - ts < LOCAL_WRITE_IMMUNITY_MS) return true;
+  recentLocalWrites.delete(key);
+  return false;
+}
 
 export function isCloudConfigured(): boolean {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -98,13 +112,16 @@ async function doFlushSyncQueue(householdId: string): Promise<{ flushed: number;
 
   for (let i = 0; i < compacted.length; i += BATCH_SIZE) {
     const batch = compacted.slice(i, i + BATCH_SIZE);
+    // Use monotonic flush time for server sync cursor so offline/overnight queued records
+    // are always newer than partner devices' last pull cursor.
+    const syncedAt = new Date().toISOString();
     const rows = batch.map((item) => ({
       id: `${item.table}:${item.recordId}`,
       household_id: householdId,
       record_type: item.table,
       payload: item.payload ?? { id: item.recordId },
       deleted: item.operation === 'delete',
-      updated_at: item.createdAtUtc
+      updated_at: syncedAt
     }));
 
     const { error } = await client.from('sync_records').upsert(rows);
@@ -184,14 +201,15 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
 
   let applied = 0;
   let maxUpdatedAt = cursor;
-  const pendingKeys = new Set((await db.syncQueue.toArray()).map((q) => `${q.table}:${q.recordId}`));
   const affectedTableNames = new Set(
     allRows.map((r) => r.record_type).filter((t) => Boolean(t) && t !== 'syncQueue')
   );
   const targetTables = db.tables.filter((t) => affectedTableNames.has(t.name));
 
   if (targetTables.length > 0) {
-    await db.transaction('rw', targetTables, async () => {
+    await db.transaction('rw', [...targetTables, db.syncQueue], async () => {
+      // Read pendingKeys inside the transaction so an in-flight pull never clobbers a concurrent local save
+      const pendingKeys = new Set((await db.syncQueue.toArray()).map((q) => `${q.table}:${q.recordId}`));
       for (const row of allRows) {
         if (row.updated_at && (!maxUpdatedAt || row.updated_at > maxUpdatedAt)) {
           maxUpdatedAt = row.updated_at;
@@ -199,7 +217,10 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
         const table = targetTables.find((t) => t.name === row.record_type);
         if (!table) continue;
         const recordId = row.payload?.id;
-        if (recordId && pendingKeys.has(`${table.name}:${recordId}`)) continue;
+        if (recordId) {
+          const key = `${table.name}:${recordId}`;
+          if (pendingKeys.has(key) || isRecentlyWrittenLocally(key)) continue;
+        }
         if (row.deleted && recordId) {
           await table.delete(recordId);
           applied++;

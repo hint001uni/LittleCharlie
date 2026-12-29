@@ -165,17 +165,53 @@ export async function exportAllDataJson(): Promise<string> {
   );
 }
 
+const SAFE_PHOTO_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
 export async function importAllDataJson(jsonText: string): Promise<void> {
-  const data = JSON.parse(jsonText);
-  if (!data || typeof data !== 'object' || !Array.isArray(data.children)) {
+  const data = JSON.parse(jsonText, (key, value) => {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      return undefined;
+    }
+    return value;
+  });
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.children)) {
     throw new Error('Invalid Baby Tracker backup JSON: missing children array.');
   }
+  if (data.version !== undefined && data.version !== 1) {
+    throw new Error(`Unsupported backup version: ${String(data.version)}`);
+  }
+
+  const validTableEntries: Array<{ table: (typeof db.tables)[number]; rows: Record<string, unknown>[] }> = [];
+  for (const table of db.tables) {
+    if (table.name === 'syncQueue') continue;
+    if (data[table.name] === undefined) continue;
+    if (!Array.isArray(data[table.name])) {
+      throw new Error(`Invalid Baby Tracker backup JSON: ${table.name} must be an array.`);
+    }
+    const sanitizedRows: Record<string, unknown>[] = [];
+    for (const row of data[table.name] as unknown[]) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) {
+        throw new Error(`Invalid record in ${table.name} backup table.`);
+      }
+      const rec = { ...(row as Record<string, unknown>) };
+      if (typeof rec.id !== 'string' || !rec.id.trim()) {
+        throw new Error(`Missing record id in ${table.name} backup table.`);
+      }
+      if (table.name === 'photos' && typeof rec.dataUrl === 'string' && rec.dataUrl.length > 0) {
+        if (!SAFE_PHOTO_DATA_URL_RE.test(rec.dataUrl)) {
+          delete rec.dataUrl;
+        }
+      }
+      sanitizedRows.push(rec);
+    }
+    validTableEntries.push({ table, rows: sanitizedRows });
+  }
+
   await db.transaction('rw', db.tables, async () => {
-    for (const table of db.tables) {
-      if (table.name === 'syncQueue') continue;
+    for (const { table, rows } of validTableEntries) {
       await table.clear();
-      if (Array.isArray(data[table.name]) && data[table.name].length > 0) {
-        await table.bulkPut(data[table.name]);
+      if (rows.length > 0) {
+        await table.bulkPut(rows);
       }
     }
   });
