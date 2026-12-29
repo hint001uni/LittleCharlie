@@ -229,10 +229,14 @@ Deno.serve(async (req) => {
   if (bearer && timingSafeEqualStr(bearer, serviceKey)) {
     authorized = true;
     isPrivilegedCaller = true;
-  } else if (cronSecret && cronHeader && timingSafeEqualStr(cronHeader, cronSecret)) {
+  } else if (
+    cronSecret &&
+    ((cronHeader && timingSafeEqualStr(cronHeader, cronSecret)) ||
+      (bearer && timingSafeEqualStr(bearer, cronSecret)))
+  ) {
     authorized = true;
     isPrivilegedCaller = true;
-  } else if (bearer) {
+  } else if (bearer && bearer.split('.').length === 3) {
     const { data: userData, error: authErr } = await admin.auth.getUser(bearer);
     if (!authErr && userData?.user) {
       authorized = true;
