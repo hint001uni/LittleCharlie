@@ -5,8 +5,10 @@ on:
   push:
     branches: [main]
     paths:
+      - 'index.html'
       - 'src/**'
       - 'public/**'
+      - 'tests/unit/**'
       - 'android/**'
       - 'capacitor.config.ts'
       - 'package.json'
