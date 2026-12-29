@@ -73,7 +73,13 @@ function FirstRunSetup() {
   );
 
   return (
-    <div className="min-h-[100dvh] flex flex-col justify-center max-w-[480px] mx-auto px-4 py-8 space-y-4 text-[13px]">
+    <div
+      className="min-h-[100dvh] flex flex-col justify-center max-w-[480px] mx-auto px-4 space-y-4 text-[13px]"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top) + 2rem)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom) + 2rem)'
+      }}
+    >
       <div className="text-center space-y-1">
         <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="LittleCharlie" className="w-16 h-16 rounded-2xl mx-auto" />
         <h1 className="text-xl font-bold pt-1">Welcome to LittleCharlie</h1>
@@ -296,7 +302,7 @@ function AppShell() {
         style={{
           backgroundColor: 'var(--bg)',
           borderColor: 'var(--border)',
-          paddingTop: 'max(0.75rem, env(safe-area-inset-top))'
+          paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)'
         }}
       >
         <div className="flex items-center gap-2 min-w-0 px-1 py-1 min-h-[44px]">
@@ -367,7 +373,7 @@ function AppShell() {
         >
           <header
             className="shrink-0 px-4 pb-2.5 flex items-center justify-between border-b"
-            style={{ borderColor: 'var(--border)', paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+            style={{ borderColor: 'var(--border)', paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)' }}
           >
             <h2 className="text-[16px] font-semibold">Settings</h2>
             <button

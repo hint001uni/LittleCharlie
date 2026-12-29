@@ -4,8 +4,16 @@ const config: CapacitorConfig = {
   appId: 'au.littlecharlie.app',
   appName: 'LittleCharlie',
   webDir: 'dist',
+  backgroundColor: '#11151E',
   android: {
-    allowMixedContent: false
+    allowMixedContent: false,
+    backgroundColor: '#11151E'
+  },
+  plugins: {
+    SystemBars: {
+      insetsHandling: 'css',
+      initialViewportFitValueHint: 'cover'
+    }
   }
 };
 

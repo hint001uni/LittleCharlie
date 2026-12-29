@@ -17,7 +17,7 @@ import { formatDurationMinutes, formatLocalTime, getChildAgeInfo, getLocalDateKe
 import { blobToDataUrl } from '@/domain/photoCompression';
 import { predictSchedule } from '@/domain/predictions';
 import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import {
   clearActiveTimerNotification,
   isIgnoringBatteryOptimizations,
@@ -267,6 +267,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const apply = () => {
       const isDark = settings.theme === 'dark' || (settings.theme === 'system' && Boolean(mq?.matches));
       root.classList.toggle('dark', isDark);
+      const themeColor = isDark ? '#11151E' : '#E6F2FA';
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', themeColor);
+      if (Capacitor.isNativePlatform()) {
+        void SystemBars.setStyle({
+          style: isDark ? SystemBarsStyle.Dark : SystemBarsStyle.Light
+        }).catch(() => {});
+      }
     };
     apply();
     if (settings.theme === 'system' && mq) {

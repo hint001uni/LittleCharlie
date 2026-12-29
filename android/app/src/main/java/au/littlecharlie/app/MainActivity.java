@@ -60,10 +60,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        EdgeToEdge.enable(this);
         clearStaleWebViewServiceWorkerOnUpgrade();
         registerPlugin(TimerNotificationPlugin.class);
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().clearCache(true);
         }

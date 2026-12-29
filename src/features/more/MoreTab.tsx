@@ -164,7 +164,7 @@ export function MoreTab() {
         >
           <header
             className="shrink-0 px-4 pb-2.5 flex items-center justify-between gap-2 border-b"
-            style={{ borderColor: 'var(--border)', paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+            style={{ borderColor: 'var(--border)', paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)' }}
           >
             <button
               type="button"
