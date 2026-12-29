@@ -644,7 +644,8 @@ export function TrackTab() {
                     {/* Non-overlapping side-by-side lane bars */}
                     {dayItemsWithLanes.map(({ item, lane, totalLanes }) => {
                       const topPx = (item.startMinOfDay / 60) * 28;
-                      const heightPx = Math.max(24, (Math.min(item.durationMins, 720) / 60) * 28);
+                      const rawHeight = Math.max(24, (Math.min(item.durationMins, 720) / 60) * 28);
+                      const heightPx = Math.min(rawHeight, Math.max(16, 672 - topPx));
                       const widthPct = 100 / totalLanes;
                       const leftPct = lane * widthPct;
                       return (

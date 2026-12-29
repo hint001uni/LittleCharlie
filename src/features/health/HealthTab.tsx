@@ -66,6 +66,9 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
   const [photoCaption, setPhotoCaption] = useState('');
   const [episodePhotos, setEpisodePhotos] = useState<(SicknessPhoto & { previewUrl: string })[]>([]);
   const [lightboxPhoto, setLightboxPhoto] = useState<(SicknessPhoto & { previewUrl: string }) | null>(null);
+  const blobUrlsRef = useRef<Set<string>>(new Set());
+  const selectedEpIdRef = useRef<string>('');
+  selectedEpIdRef.current = selectedEpisode?.id ?? '';
   useBackClose(Boolean(selectedEpisode), () => {
     setSelectedEpId('');
   });
@@ -75,18 +78,24 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
   }, [initialSub]);
 
   useEffect(() => {
+    const revokeTracked = () => {
+      for (const u of blobUrlsRef.current) URL.revokeObjectURL(u);
+      blobUrlsRef.current.clear();
+    };
     let active = true;
-    const createdUrls: string[] = [];
+    setLightboxPhoto(null);
     if (!selectedEpisode) {
+      revokeTracked();
       setEpisodePhotos([]);
       return;
     }
     void loadEpisodePhotos(selectedEpisode.id).then((list) => {
       if (!active) return;
+      revokeTracked();
       const withUrls = list.map((p) => {
         if (p.blob) {
           const url = URL.createObjectURL(p.blob);
-          createdUrls.push(url);
+          blobUrlsRef.current.add(url);
           return { ...p, previewUrl: url };
         }
         return { ...p, previewUrl: p.dataUrl ?? '' };
@@ -95,9 +104,9 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
     });
     return () => {
       active = false;
-      for (const u of createdUrls) URL.revokeObjectURL(u);
+      revokeTracked();
     };
-  }, [selectedEpisode?.id, loadEpisodePhotos, sicknesses]);
+  }, [selectedEpisode?.id, loadEpisodePhotos]);
 
   if (!activeChild) return null;
 
@@ -109,18 +118,29 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !selectedEpisode) return;
+    const targetEpId = selectedEpisode?.id;
+    if (!file || !targetEpId) return;
     try {
       const blob = await compressImageToBlob(file);
-      await addSicknessPhoto(selectedEpisode.id, photoCaption.trim() || 'Symptom photo', blob);
-      const list = await loadEpisodePhotos(selectedEpisode.id);
-      setEpisodePhotos((prev) => {
-        for (const old of prev) {
-          if (old.previewUrl.startsWith('blob:')) URL.revokeObjectURL(old.previewUrl);
-        }
-        return list.map((p) => ({ ...p, previewUrl: p.blob ? URL.createObjectURL(p.blob) : (p.dataUrl ?? '') }));
-      });
+      await addSicknessPhoto(targetEpId, photoCaption.trim() || 'Symptom photo', blob);
+      if (selectedEpIdRef.current !== targetEpId) return;
+      const list = await loadEpisodePhotos(targetEpId);
+      if (selectedEpIdRef.current !== targetEpId) return;
+      for (const u of blobUrlsRef.current) URL.revokeObjectURL(u);
+      blobUrlsRef.current.clear();
+      setEpisodePhotos(
+        list.map((p) => {
+          if (p.blob) {
+            const url = URL.createObjectURL(p.blob);
+            blobUrlsRef.current.add(url);
+            return { ...p, previewUrl: url };
+          }
+          return { ...p, previewUrl: p.dataUrl ?? '' };
+        })
+      );
       setPhotoCaption('');
+    } catch {
+      showToast('Could not upload photo');
     } finally {
       e.target.value = '';
     }
@@ -250,6 +270,8 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
               setEpSaving(true);
               try {
                 const created = await addSicknessEpisode(epTitle.trim(), epNotes.trim() || undefined);
+                setEpTitle('');
+                setEpNotes('');
                 if (created) {
                   const parsedTemp = Number(epTemp);
                   if (epTemp.trim() && Number.isFinite(parsedTemp) && parsedTemp > 30 && parsedTemp < 45) {
@@ -260,8 +282,6 @@ export function HealthTab({ initialSub = 'qa' }: { initialSub?: HealthSubTab }) 
                     await addSicknessPhoto(created.id, epPhotoCaption.trim() || 'Symptom photo', blob);
                   }
                 }
-                setEpTitle('');
-                setEpNotes('');
                 setEpTemp('');
                 setEpPhotoCaption('');
                 setEpPhotoFile(null);

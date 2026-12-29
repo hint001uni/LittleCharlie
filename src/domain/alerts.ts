@@ -174,7 +174,8 @@ export function getMedicationSpacing(
   const latest = matching[0];
   const intervalMins = (routine.minIntervalHours ?? 0) * 60;
 
-  if (!latest || intervalMins <= 0) {
+  const latestMs = latest ? Date.parse(latest.timestampUtc) : NaN;
+  if (!latest || intervalMins <= 0 || !Number.isFinite(latestMs)) {
     return {
       routine,
       minsUntilEligible: 0,
@@ -185,7 +186,7 @@ export function getMedicationSpacing(
 
   const minsSinceLast = diffMinutesUtc(latest.timestampUtc, nowIso);
   const minsUntilEligible = Math.max(0, intervalMins - minsSinceLast);
-  const nextEligibleUtc = new Date(Date.parse(latest.timestampUtc) + intervalMins * 60000).toISOString();
+  const nextEligibleUtc = new Date(latestMs + intervalMins * 60000).toISOString();
   const progressPct = Math.min(100, Math.round((minsSinceLast / intervalMins) * 100));
 
   return {

@@ -124,7 +124,11 @@ async function sendFcmDataMessage(params: {
   );
   if (res.ok) return { ok: true };
   const text = await res.text();
-  if (res.status === 404 || text.includes('UNREGISTERED')) {
+  if (
+    res.status === 404 ||
+    text.includes('UNREGISTERED') ||
+    (res.status === 400 && text.includes('INVALID_ARGUMENT'))
+  ) {
     return { ok: false, unregistered: true };
   }
   return { ok: false };
@@ -145,8 +149,18 @@ function isInQuietHours(timezone: string, quietStart: string, quietEnd: string):
 
     const [sh, sm] = (quietStart || '21:00').split(':').map(Number);
     const [eh, em] = (quietEnd || '07:00').split(':').map(Number);
+    if (
+      !Number.isFinite(sh) ||
+      !Number.isFinite(sm) ||
+      !Number.isFinite(eh) ||
+      !Number.isFinite(em) ||
+      sh < 0 || sh > 23 || eh < 0 || eh > 23 || sm < 0 || sm > 59 || em < 0 || em > 59
+    ) {
+      return false;
+    }
     const startMins = sh * 60 + sm;
     const endMins = eh * 60 + em;
+    if (startMins === endMins) return false;
 
     if (startMins < endMins) {
       return currentMins >= startMins && currentMins < endMins;
@@ -349,6 +363,7 @@ Deno.serve(async (req) => {
     .select('*')
     .is('sent_at', null)
     .lte('due_at', nowIso)
+    .order('due_at', { ascending: true })
     .limit(50);
   if (body.householdId) {
     remQuery = remQuery.eq('household_id', body.householdId);
@@ -417,8 +432,10 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Release claim for retry on the next cron if all deliveries transiently failed
-    if (attempted > 0 && sentForRem === 0) {
+    // Release claim for retry on the next cron if all deliveries transiently failed (cap retries at 2h past due_at)
+    const dueMs = Date.parse(rem.due_at);
+    const withinRetryWindow = Number.isFinite(dueMs) && Date.now() - dueMs < 2 * 3600 * 1000;
+    if (attempted > 0 && sentForRem === 0 && withinRetryWindow) {
       await admin.from('push_reminders').update({ sent_at: null }).eq('id', rem.id);
     }
   }

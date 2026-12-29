@@ -41,7 +41,8 @@ function labelFromUrl(rawUrl: string): string {
 }
 
 export function ShopTab() {
-  const { shopItems, addShopItem, updateShopItem, deleteShopItem } = useApp();
+  const { shopItems, addShopItem, updateShopItem, deleteShopItem, showToast } = useApp();
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [showAdd, setShowAdd] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -118,7 +119,10 @@ export function ShopTab() {
 
   async function handleAddLinkToItem(itemId: string, existingListings: StoreListing[]) {
     const cleaned = cleanProductUrl(newLinkUrl);
-    if (!cleaned) return;
+    if (!cleaned) {
+      showToast('Enter a valid http/https product link');
+      return;
+    }
     const nextListing: StoreListing = {
       id: `ls-${Date.now()}`,
       store: newLinkLabel.trim() || labelFromUrl(cleaned),
@@ -135,7 +139,7 @@ export function ShopTab() {
     const next = existingListings.filter((l) => l.id !== listingId);
     await updateShopItem(itemId, {
       listings: next,
-      ...(listingId === 'primary' || next.length === 0 ? { productUrl: '' } : {})
+      productUrl: next[0]?.productUrl ?? ''
     });
   }
 
@@ -554,11 +558,18 @@ export function ShopTab() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteShopItem(item.id)}
+                      onClick={() => {
+                        if (confirmDeleteId === item.id) {
+                          setConfirmDeleteId(null);
+                          void deleteShopItem(item.id);
+                        } else {
+                          setConfirmDeleteId(item.id);
+                        }
+                      }}
                       className="btn-press px-2.5 py-2 rounded-xl surface-subtle font-medium min-h-[44px]"
                       style={{ color: 'var(--alert)' }}
                     >
-                      Delete
+                      {confirmDeleteId === item.id ? 'Confirm?' : 'Delete'}
                     </button>
                   </div>
                 </div>

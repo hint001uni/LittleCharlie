@@ -58,9 +58,16 @@ export const AU_NIP_SCHEDULE: VaccineMilestone[] = [
 ];
 
 export function getVaccineDueDate(dob: string, dueMonths: number): string {
-  const base = new Date(`${dob}T12:00:00`);
+  const parts = dob.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return '';
+  const [year, month, day] = parts;
+  const targetMonthIndex = month - 1 + dueMonths;
+  const targetYear = year + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDayOfMonth = new Date(targetYear, normalizedMonth + 1, 0).getDate();
+  const safeDay = Math.min(day, lastDayOfMonth);
+  const base = new Date(targetYear, normalizedMonth, safeDay, 12, 0, 0);
   if (Number.isNaN(base.getTime())) return '';
-  base.setMonth(base.getMonth() + dueMonths);
   return base.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 

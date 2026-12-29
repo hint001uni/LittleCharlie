@@ -37,9 +37,6 @@ self.addEventListener('push', (event) => {
 
   const task = pushQueue.then(async () => {
     const existing = await self.registration.getNotifications({ tag: targetTag });
-    if (existing.some((n) => n.title === payload.title && n.body === payload.body)) {
-      return;
-    }
     for (const n of existing) n.close();
     await self.registration.showNotification(payload.title, options);
   });

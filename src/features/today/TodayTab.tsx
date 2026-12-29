@@ -142,12 +142,18 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
           <div className="flex items-center gap-2">
             <span
               className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[12px] font-bold"
-              style={{ backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }}
+              style={
+                activeSleep && !activeSleep.pausedAtUtc
+                  ? { backgroundColor: 'var(--sleep-bg)', color: 'var(--sleep)' }
+                  : { backgroundColor: 'var(--cta-save-bg)', color: 'var(--cta-save-fg)' }
+              }
             >
               <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-              Next sleep
+              {activeSleep && !activeSleep.pausedAtUtc ? 'Sleeping now' : 'Next sleep'}
             </span>
-            <span className="text-[17px] font-bold tabular">{nextSleepLabel}</span>
+            <span className="text-[17px] font-bold tabular">
+              {activeSleep && !activeSleep.pausedAtUtc ? sleepTimerText : nextSleepLabel}
+            </span>
           </div>
           <div className="text-[13px] mt-1 truncate" style={{ color: 'var(--muted)' }}>
             {baseline.napsPerDay} · ~{Math.round(prediction.blendedWakeWindowMins)}m wake window
