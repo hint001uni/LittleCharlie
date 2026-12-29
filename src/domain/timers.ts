@@ -72,6 +72,12 @@ export function fromLocalDateTimeInput(localValue: string): string | null {
   return parsed.toISOString();
 }
 
+/** Preserve exact second-level original ISO when a datetime-local input was not edited by the user. */
+export function resolveEditedTimestamp(inputValue: string, originalIso: string, fallbackIso: string = originalIso): string {
+  if (inputValue === toLocalDateTimeInput(originalIso)) return originalIso;
+  return fromLocalDateTimeInput(inputValue) ?? fallbackIso;
+}
+
 export function isAlertDismissed(
   alertId: string,
   dismissedAlerts?: Record<string, string>,

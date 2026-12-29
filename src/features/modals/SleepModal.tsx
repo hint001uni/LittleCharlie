@@ -3,7 +3,7 @@ import { Pause, Pencil, Play, RotateCcw, Thermometer, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
 import { SleepwearGuide } from '@/features/health/SleepwearGuide';
-import { formatClockSeconds, formatDurationMinutes } from '@/domain/time';
+import { formatDurationMinutes, splitClockSeconds } from '@/domain/time';
 import {
   fromLocalDateTimeInput,
   getSleepElapsedSeconds,
@@ -85,10 +85,7 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   if (!open) return null;
 
   const elapsedSec = activeSleep ? getSleepElapsedSeconds(activeSleep) : 0;
-  const clockParts = formatClockSeconds(elapsedSec).split(':');
-  const hh = clockParts.length === 3 ? clockParts[0].padStart(2, '0') : '00';
-  const mm = clockParts.length === 3 ? clockParts[1] : clockParts[0];
-  const ss = clockParts.length === 3 ? clockParts[2] : clockParts[1];
+  const { hh, mm, ss } = splitClockSeconds(elapsedSec);
 
   async function applyStartedAgo(minsAgo: number) {
     const anchorMs = activeSleep?.pausedAtUtc ? Date.parse(activeSleep.pausedAtUtc) : Date.now();

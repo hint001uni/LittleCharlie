@@ -185,6 +185,52 @@ function isIncomingStale(existing: unknown, incomingUpdatedAt?: string): boolean
   return Number.isFinite(exMs) && Number.isFinite(inMs) && exMs > inMs;
 }
 
+interface RemoteSyncRow {
+  record_type?: string;
+  payload?: { id?: string; updatedAt?: string };
+  deleted?: boolean;
+  updated_at?: string;
+}
+
+/** Single shared remote-row applier used by both pullFromSupabase and subscribeToHouseholdRealtime. */
+async function applyRemoteRowInTx(
+  table: (typeof db.tables)[number],
+  row: RemoteSyncRow,
+  isPending: (tableName: string, recordId: string) => Promise<boolean> | boolean
+): Promise<boolean> {
+  const recordId = row.payload?.id;
+  if (recordId) {
+    const key = `${table.name}:${recordId}`;
+    if (isRecentlyWrittenLocally(key) || (await isPending(table.name, recordId))) {
+      return false;
+    }
+  }
+  if (row.deleted && recordId) {
+    await table.delete(recordId);
+    return true;
+  }
+  if (!row.payload) return false;
+
+  const existing = recordId ? await table.get(recordId) : undefined;
+  if (isIncomingStale(existing, row.payload.updatedAt ?? row.updated_at)) {
+    return false;
+  }
+  if (table.name === 'photos' && recordId) {
+    const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
+    await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
+  } else if (table.name === 'settings') {
+    await table.put(
+      mergeRemoteSettingsPreservingLocal(
+        existing as Record<string, unknown> | undefined,
+        row.payload as Record<string, unknown>
+      )
+    );
+  } else {
+    await table.put(row.payload);
+  }
+  return true;
+}
+
 export async function pullFromSupabase(householdId: string, sinceUtc?: string): Promise<number> {
   const client = await getSupabaseClient();
   if (!client) return 0;
@@ -234,32 +280,8 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
         }
         const table = targetTables.find((t) => t.name === row.record_type);
         if (!table) continue;
-        const recordId = row.payload?.id;
-        if (recordId) {
-          const key = `${table.name}:${recordId}`;
-          if (pendingKeys.has(key) || isRecentlyWrittenLocally(key)) continue;
-        }
-        if (row.deleted && recordId) {
-          await table.delete(recordId);
-          applied++;
-        } else if (row.payload) {
-          const existing = recordId ? await table.get(recordId) : undefined;
-          if (isIncomingStale(existing, row.payload.updatedAt ?? row.updated_at)) continue;
-          if (table.name === 'photos' && recordId) {
-            const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
-            await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
-          } else if (table.name === 'settings') {
-            await table.put(
-              mergeRemoteSettingsPreservingLocal(
-                existing as Record<string, unknown> | undefined,
-                row.payload as Record<string, unknown>
-              )
-            );
-          } else {
-            await table.put(row.payload);
-          }
-          applied++;
-        }
+        const ok = await applyRemoteRowInTx(table, row, (tName, recId) => pendingKeys.has(`${tName}:${recId}`));
+        if (ok) applied++;
       }
     });
   }
@@ -332,35 +354,14 @@ export async function subscribeToHouseholdRealtime(householdId: string, onRemote
 
         let changed = false;
         await db.transaction('rw', [table, db.syncQueue], async () => {
-          if (recordId) {
+          changed = await applyRemoteRowInTx(table, row, async (tName, recId) => {
             const pending = await db.syncQueue
               .where('table')
-              .equals(table.name)
-              .filter((q) => q.recordId === recordId)
+              .equals(tName)
+              .filter((q) => q.recordId === recId)
               .count();
-            if (pending > 0 || isRecentlyWrittenLocally(`${table.name}:${recordId}`)) return;
-          }
-          if (row.deleted && recordId) {
-            await table.delete(recordId);
-            changed = true;
-          } else if (row.payload) {
-            const existing = recordId ? await table.get(recordId) : undefined;
-            if (isIncomingStale(existing, row.payload.updatedAt ?? row.updated_at)) return;
-            if (table.name === 'photos' && recordId) {
-              const existingBlob = (existing as { blob?: Blob } | undefined)?.blob;
-              await table.put(existingBlob ? { ...row.payload, blob: existingBlob } : row.payload);
-            } else if (table.name === 'settings') {
-              await table.put(
-                mergeRemoteSettingsPreservingLocal(
-                  existing as Record<string, unknown> | undefined,
-                  row.payload as Record<string, unknown>
-                )
-              );
-            } else {
-              await table.put(row.payload);
-            }
-            changed = true;
-          }
+            return pending > 0;
+          });
         });
         // Never advance lc_last_pull cursor from Realtime: only pullFromSupabase advances it
         // so records written while offline are never skipped.

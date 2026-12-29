@@ -16,8 +16,9 @@ import {
   requestIgnoreBatteryOptimizations
 } from '@/domain/timerNotifications';
 import type { AuState, ChildProfile, PushPreferences, Sex, ThemeMode } from '@/types/models';
+import pkg from '../../../package.json';
 
-const APP_VERSION = '1.12';
+const APP_VERSION = pkg.version.replace(/\.0$/, '');
 const ANDROID_APK_URL = 'https://github.com/hint001uni/LittleCharlie/releases/download/android-latest/LittleCharlie.apk';
 
 export function MoreTab() {
@@ -57,6 +58,9 @@ export function MoreTab() {
     }
   }, [refreshStorageQuota]);
 
+  const quietStart = settings.alertRules.quietHoursStart || '22:00';
+  const quietEnd = settings.alertRules.quietHoursEnd || '07:00';
+
   async function togglePushCategory(key: keyof PushPreferences) {
     const next: PushPreferences = { ...pushPrefs, [key]: !pushPrefs[key] };
     await updateSettings({ pushPrefs: next });
@@ -64,8 +68,8 @@ export function MoreTab() {
       await syncPushPreferences({
         householdId: settings.householdId,
         prefs: next,
-        quietStart: '21:00',
-        quietEnd: '07:00'
+        quietStart,
+        quietEnd
       });
     }
   }
@@ -357,7 +361,7 @@ export function MoreTab() {
               <div className="font-medium flex items-center gap-1.5">
                 <Bell className="w-4 h-4" aria-hidden="true" /> Background Push Notifications
               </div>
-              <div style={{ color: 'var(--muted)' }}>Quiet hours 9 PM to 7 AM (urgent meds &amp; health still ring)</div>
+              <div style={{ color: 'var(--muted)' }}>Quiet hours {quietStart} to {quietEnd} (urgent meds &amp; health still ring)</div>
             </div>
             <button
               type="button"
@@ -373,8 +377,8 @@ export function MoreTab() {
                     const res = await subscribeToWebPush({
                       householdId: settings.householdId,
                       prefs: pushPrefs,
-                      quietStart: '21:00',
-                      quietEnd: '07:00'
+                      quietStart,
+                      quietEnd
                     });
                     if (res.ok) {
                       setPushSubscribed(true);

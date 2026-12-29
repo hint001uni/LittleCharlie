@@ -427,7 +427,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       alertRules: { ...current.alertRules, ...(patch.alertRules ?? {}) },
       dismissedAlerts: patch.dismissedAlerts ?? current.dismissedAlerts,
       completedMilestones: patch.completedMilestones ?? current.completedMilestones,
-      pushPrefs: patch.pushPrefs ?? current.pushPrefs
+      pushPrefs: patch.pushPrefs ?? current.pushPrefs,
+      updatedAt: new Date().toISOString()
     };
     await db.settings.put(nextSettings);
     setSettings(nextSettings);
@@ -857,8 +858,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const params = {
         householdId: settings.householdId,
         prefs: settings.pushPrefs ?? DEFAULT_PUSH_PREFS,
-        quietStart: settings.alertRules.quietHoursStart ?? '21:00',
-        quietEnd: settings.alertRules.quietHoursEnd ?? '07:00'
+        quietStart: settings.alertRules.quietHoursStart || DEFAULT_SETTINGS.alertRules.quietHoursStart,
+        quietEnd: settings.alertRules.quietHoursEnd || DEFAULT_SETTINGS.alertRules.quietHoursEnd
       };
       if (!status.subscribed) {
         await subscribeToWebPush(params);

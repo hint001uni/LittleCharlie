@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Pause, Pencil, Play, RotateCcw, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
-import { formatClockSeconds } from '@/domain/time';
+import { formatClockSeconds, splitClockSeconds } from '@/domain/time';
 import {
-  fromLocalDateTimeInput,
   getNursingSideSeconds,
   getNursingTotalSeconds,
+  resolveEditedTimestamp,
   toLocalDateTimeInput
 } from '@/domain/timers';
 import { clearActiveTimerNotification } from '@/domain/timerNotifications';
@@ -82,19 +82,15 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
   const leftSec = targetNursing ? getNursingSideSeconds(targetNursing, 'L') : 0;
   const rightSec = targetNursing ? getNursingSideSeconds(targetNursing, 'R') : 0;
   const totalSec = targetNursing ? getNursingTotalSeconds(targetNursing) : 0;
-  const parts = formatClockSeconds(totalSec).split(':');
-  const hh = parts.length === 3 ? parts[0].padStart(2, '0') : '00';
-  const mm = parts.length === 3 ? parts[1] : parts[0];
-  const ss = parts.length === 3 ? parts[2] : parts[1];
+  const { hh, mm, ss } = splitClockSeconds(totalSec);
   const lastHintSide = activeNursing?.lastSide ?? lastCompletedNursing?.lastSide ?? (lastCompletedNursing?.side === 'R' ? 'R' : lastCompletedNursing?.side === 'L' ? 'L' : undefined);
 
   async function handleSave() {
     if (savingRef.current) return;
     savingRef.current = true;
     const nowIso = new Date().toISOString();
-    const parsedStart = fromLocalDateTimeInput(startStr) ?? nowIso;
     if (editing) {
-      const startIso = startStr === toLocalDateTimeInput(editing.startUtc) ? editing.startUtc : parsedStart;
+      const startIso = resolveEditedTimestamp(startStr, editing.startUtc, nowIso);
       onClose();
       await updateFeed(editing.id, {
         startUtc: startIso,
@@ -107,7 +103,7 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
 
     if (tab === 'nursing') {
       if (activeNursing) {
-        const startIso = startStr === toLocalDateTimeInput(activeNursing.startUtc) ? activeNursing.startUtc : parsedStart;
+        const startIso = resolveEditedTimestamp(startStr, activeNursing.startUtc, nowIso);
         void clearActiveTimerNotification('lc-active-feed');
         onClose();
         await saveNursingFeed(activeNursing.id, { startUtc: startIso, notes: notes.trim() || undefined });
@@ -117,7 +113,7 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
       return;
     }
 
-    const bottleStart = startStr === toLocalDateTimeInput(nowIso) ? nowIso : parsedStart;
+    const bottleStart = resolveEditedTimestamp(startStr, nowIso, nowIso);
     onClose();
     await logBottleFeed(bottleType, amountMl, bottleStart, notes.trim() || undefined);
   }

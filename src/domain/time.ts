@@ -38,6 +38,18 @@ export function formatClockSeconds(totalSec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+export function splitClockSeconds(totalSec: number): { hh: string; mm: string; ss: string } {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return {
+    hh: String(h).padStart(2, '0'),
+    mm: String(m).padStart(2, '0'),
+    ss: String(s).padStart(2, '0')
+  };
+}
+
 const dateKeyFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const localTimeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: true });
 

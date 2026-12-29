@@ -249,4 +249,5 @@ export interface AppSettings {
   householdId: string;
   householdInviteCode: string;
   alertRules: AlertRuleConfig;
+  updatedAt?: string;
 }

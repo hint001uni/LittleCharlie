@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
 import { getFoodRevisitRecommendations } from '@/domain/alerts';
 import { getLocalDateKey } from '@/domain/time';
-import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/domain/timers';
+import { resolveEditedTimestamp, toLocalDateTimeInput } from '@/domain/timers';
 import type { FoodReactionType } from '@/types/models';
 
 interface SolidsModalProps {
@@ -32,11 +32,13 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
   const [reaction, setReaction] = useState<FoodReactionType>('none');
   const [notes, setNotes] = useState('');
   const [showAllRevisit, setShowAllRevisit] = useState(false);
+  const savingRef = useRef(false);
 
   useBackClose(open, onClose);
 
   useEffect(() => {
     if (!open) return;
+    savingRef.current = false;
     setFoodName('');
     setTimeStr(toLocalDateTimeInput(new Date().toISOString()));
     setRating(4);
@@ -51,10 +53,11 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!foodName.trim()) return;
+    if (!foodName.trim() || savingRef.current) return;
+    savingRef.current = true;
     const nowIso = new Date().toISOString();
-    const parsedTs = fromLocalDateTimeInput(timeStr) ?? nowIso;
-    const ts = timeStr === toLocalDateTimeInput(nowIso) ? nowIso : parsedTs;
+    const ts = resolveEditedTimestamp(timeStr, nowIso, nowIso);
+    onClose();
     await addFoodEntry({
       foodName: foodName.trim(),
       dateTried: getLocalDateKey(ts),
@@ -64,7 +67,6 @@ export function SolidsModal({ open, onClose }: SolidsModalProps) {
       notes: notes.trim() || undefined,
       revisitAfterDays: rating <= 3 && reaction !== 'allergy' ? 7 : undefined
     });
-    onClose();
   }
 
   return (

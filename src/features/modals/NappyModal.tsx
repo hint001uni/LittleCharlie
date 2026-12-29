@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Cloud, Droplet, Sparkles, X } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import { useBackClose } from '@/app/backNav';
-import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/domain/timers';
+import { resolveEditedTimestamp, toLocalDateTimeInput } from '@/domain/timers';
 import type { NappyLog, PoopColor, PoopConsistency, PoopSize, WetLevel } from '@/types/models';
 
 const POOP_COLORS: { id: PoopColor; label: string; hex: string; flag?: boolean }[] = [
@@ -33,11 +33,13 @@ export function NappyModal({ open, editing, onClose }: NappyModalProps) {
   const [color, setColor] = useState<PoopColor>('mustard');
   const [consistency, setConsistency] = useState<PoopConsistency>('soft');
   const [notes, setNotes] = useState('');
+  const savingRef = useRef(false);
 
   useBackClose(open, onClose);
 
   useEffect(() => {
     if (!open) return;
+    savingRef.current = false;
     if (editing) {
       setMode(editing.mode ?? 'nappy');
       setTimeStr(toLocalDateTimeInput(editing.timestampUtc));
@@ -68,11 +70,12 @@ export function NappyModal({ open, editing, onClose }: NappyModalProps) {
     : 'none';
 
   async function handleSave() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     const nowIso = new Date().toISOString();
-    const parsedTs = fromLocalDateTimeInput(timeStr) ?? nowIso;
     const ts = editing
-      ? (timeStr === toLocalDateTimeInput(editing.timestampUtc) ? editing.timestampUtc : parsedTs)
-      : (timeStr === toLocalDateTimeInput(nowIso) ? nowIso : parsedTs);
+      ? resolveEditedTimestamp(timeStr, editing.timestampUtc, nowIso)
+      : resolveEditedTimestamp(timeStr, nowIso, nowIso);
     const payload = {
       mode,
       wet,
@@ -82,12 +85,12 @@ export function NappyModal({ open, editing, onClose }: NappyModalProps) {
       poopConsistency: hasPoop ? consistency : undefined,
       notes: notes.trim() || undefined
     };
+    onClose();
     if (editing) {
       await updateNappy(editing.id, { ...payload, timestampUtc: ts });
     } else {
       await addNappy(payload, ts);
     }
-    onClose();
   }
 
   const kinds: { id: NappyKind; label: string; icon: typeof Droplet }[] = [
