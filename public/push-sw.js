@@ -21,18 +21,14 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const inferredTag = /^Sleep/i.test(payload.title)
-    ? 'lc-active-sleep'
-    : /^Nursing/i.test(payload.title)
-      ? 'lc-active-feed'
-      : payload.tag || 'lc-push';
+  const targetTag = payload.tag || 'lc-push';
 
   const iconUrl = new URL('icons/icon-192.png', self.registration.scope).href;
   const badgeUrl = new URL('icons/badge-96.png', self.registration.scope).href;
 
   const options = {
     body: payload.body,
-    tag: inferredTag,
+    tag: targetTag,
     renotify: false,
     icon: iconUrl,
     badge: badgeUrl,
@@ -40,7 +36,7 @@ self.addEventListener('push', (event) => {
   };
 
   const task = pushQueue.then(async () => {
-    const existing = await self.registration.getNotifications({ tag: inferredTag });
+    const existing = await self.registration.getNotifications({ tag: targetTag });
     if (existing.some((n) => n.title === payload.title && n.body === payload.body)) {
       return;
     }

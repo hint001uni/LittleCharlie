@@ -378,16 +378,21 @@ Deno.serve(async (req) => {
       if (!rem.urgent && isInQuietHours(sub.timezone, sub.quiet_start, sub.quiet_end)) {
         continue;
       }
+      const idStr = rem.id ?? '';
+      const isSleepId = idStr.startsWith('sleep-');
+      const isFeedId = idStr.startsWith('feed-');
       const tag =
-        rem.category === 'partnerUpdates' && /^Sleep/i.test(rem.title)
+        rem.category === 'partnerUpdates' && (isSleepId || /^Sleep/i.test(rem.title))
           ? 'lc-active-sleep'
-          : rem.category === 'partnerUpdates' && /^Nursing/i.test(rem.title)
+          : rem.category === 'partnerUpdates' && (isFeedId || /^Nursing/i.test(rem.title))
             ? 'lc-active-feed'
             : `lc-${rem.category}`;
       const action =
-        rem.category === 'partnerUpdates' && /^(Sleeping|Nursing\s*\()/i.test(rem.title)
+        rem.category === 'partnerUpdates' &&
+        (idStr.startsWith('sleep-start-') || idStr.startsWith('feed-start-') || /^(Sleeping|Nursing\s*\()/i.test(rem.title))
           ? 'timer_start'
-          : rem.category === 'partnerUpdates' && /^(Sleep|Nursing) ended/i.test(rem.title)
+          : rem.category === 'partnerUpdates' &&
+              (idStr.startsWith('sleep-end-') || idStr.startsWith('feed-end-') || /^(Sleep|Nursing) ended/i.test(rem.title))
             ? 'timer_end'
             : 'alert';
       const startMs =

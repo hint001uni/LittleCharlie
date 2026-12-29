@@ -31,6 +31,8 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "TimerNotification")
 public class TimerNotificationPlugin extends Plugin {
+    public static final String TAG_SLEEP = "lc-active-sleep";
+    public static final String TAG_FEED = "lc-active-feed";
     private static final String CHANNEL_ID = "lc_active_timers";
     private static final String PENDING_PREFS = "lc_pending_actions";
     private static final String KEY_PENDING_QUEUE = "queue_v2";
@@ -78,7 +80,7 @@ public class TimerNotificationPlugin extends Plugin {
     }
 
     private static int notificationIdForTag(String tag) {
-        return "lc-active-feed".equals(tag) ? FEED_NOTIF_ID : SLEEP_NOTIF_ID;
+        return TAG_FEED.equals(tag) ? FEED_NOTIF_ID : SLEEP_NOTIF_ID;
     }
 
     private static void ensureChannel(Context ctx) {

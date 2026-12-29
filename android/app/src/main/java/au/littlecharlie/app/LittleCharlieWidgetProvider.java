@@ -19,15 +19,16 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
     private static final String KEY_SUMMARY = "summary";
     private static final String KEY_LAST_SLEEP = "lastSleep";
     private static final String KEY_LAST_FEED = "lastFeed";
+    private static final String KEY_NURSING_SIDE = "nursingSide";
 
     public static boolean isSleepActive(Context ctx) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return "lc-active-sleep".equals(prefs.getString(KEY_ACTIVE_TAG, "")) && prefs.getLong(KEY_START_MS, 0L) > 0L;
+        return TimerNotificationPlugin.TAG_SLEEP.equals(prefs.getString(KEY_ACTIVE_TAG, "")) && prefs.getLong(KEY_START_MS, 0L) > 0L;
     }
 
     public static boolean isFeedActive(Context ctx) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return "lc-active-feed".equals(prefs.getString(KEY_ACTIVE_TAG, "")) && prefs.getLong(KEY_START_MS, 0L) > 0L;
+        return TimerNotificationPlugin.TAG_FEED.equals(prefs.getString(KEY_ACTIVE_TAG, "")) && prefs.getLong(KEY_START_MS, 0L) > 0L;
     }
 
     private static String buildSummaryFromTimes(String lastSleep, String lastFeed) {
@@ -71,11 +72,16 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
 
     public static void setActiveTimer(Context ctx, String tag, String title, long startMs) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        prefs.edit()
-            .putString(KEY_ACTIVE_TAG, tag != null ? tag : "lc-active-sleep")
-            .putString(KEY_TITLE, title != null ? title : "Timer running")
-            .putLong(KEY_START_MS, startMs)
-            .apply();
+        String resolvedTag = tag != null ? tag : TimerNotificationPlugin.TAG_SLEEP;
+        String resolvedTitle = title != null ? title : "Timer running";
+        SharedPreferences.Editor editor = prefs.edit()
+            .putString(KEY_ACTIVE_TAG, resolvedTag)
+            .putString(KEY_TITLE, resolvedTitle)
+            .putLong(KEY_START_MS, startMs);
+        if (TimerNotificationPlugin.TAG_FEED.equals(resolvedTag)) {
+            editor.putString(KEY_NURSING_SIDE, resolvedTitle.contains("(R)") ? "R" : "L");
+        }
+        editor.apply();
         updateAllWidgets(ctx);
     }
 
@@ -87,14 +93,14 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
 
     public static String toggleNursingTitleSide(Context ctx) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String cur = prefs.getString(KEY_TITLE, "Nursing (L)");
-        if (cur != null && cur.contains("(L)")) {
-            return cur.replace("(L)", "(R)");
+        String curSide = prefs.getString(KEY_NURSING_SIDE, "L");
+        String nextSide = "R".equals(curSide) ? "L" : "R";
+        prefs.edit().putString(KEY_NURSING_SIDE, nextSide).apply();
+        String cur = prefs.getString(KEY_TITLE, "Nursing (" + curSide + ")");
+        if (cur != null && (cur.contains("(L)") || cur.contains("(R)"))) {
+            return cur.replace("(L)", "(" + nextSide + ")").replace("(R)", "(" + nextSide + ")");
         }
-        if (cur != null && cur.contains("(R)")) {
-            return cur.replace("(R)", "(L)");
-        }
-        return "Nursing (R)";
+        return "Nursing (" + nextSide + ")";
     }
 
     public static void clearActiveTimerForTag(Context ctx, String tag) {
@@ -193,7 +199,8 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.widget_chronometer, View.VISIBLE);
             views.setViewVisibility(R.id.widget_idle_hint, View.GONE);
 
-            String switchLabel = (title != null && title.contains("(R)")) ? "Switch → L" : "Switch → R";
+            String curSide = prefs.getString(KEY_NURSING_SIDE, "L");
+            String switchLabel = "R".equals(curSide) ? "Switch → L" : "Switch → R";
             views.setTextViewText(R.id.btn_widget_sleep, switchLabel);
             views.setInt(R.id.btn_widget_sleep, "setBackgroundResource", R.drawable.widget_btn_idle);
             leftBtnIntent.setAction(TimerActionReceiver.ACTION_SWITCH_FEED);

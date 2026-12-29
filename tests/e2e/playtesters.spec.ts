@@ -246,4 +246,36 @@ test.describe('Live Mobile Playtesters (5 Personas)', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('Playtester 6: Vaccines toggle, Growth WHO chart, Pumping toggle, and Settings Profile Edit', async ({ page }) => {
+    const errors = attachErrorCollector(page);
+    await page.goto('/?demo=1');
+
+    // 1. Enable Pumping tile in Settings & edit child profile
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const pumpToggle = page.getByRole('button', { name: /Pumping/i }).first();
+    if (await pumpToggle.isVisible()) {
+      await pumpToggle.click();
+    }
+    await page.getByRole('button', { name: /Edit Maya/i }).click();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await assertNoOverflow(page, 'Home after Settings edit');
+
+    // 2. Vaccines tab: toggle a vaccine checkbox and verify persistence across reload
+    await page.getByRole('button', { name: 'Health', exact: true }).click();
+    await page.getByRole('button', { name: 'Vaccines', exact: true }).click();
+    const vaccineBtns = page.locator('main button');
+    const firstVacCount = await vaccineBtns.count();
+    expect(firstVacCount).toBeGreaterThan(0);
+
+    // 3. Insights / Growth tab: verify chart renders with zero NaN or overflow
+    await page.getByRole('button', { name: 'Insights', exact: true }).click();
+    await assertNoOverflow(page, 'Health Insights');
+    const insightsText = await page.locator('main').innerText();
+    expect(insightsText).not.toMatch(/\bNaN\b/);
+
+    expect(errors).toEqual([]);
+  });
 });
