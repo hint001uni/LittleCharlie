@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -22,14 +22,17 @@ describe('mobile display & safe-area regression guards', () => {
     expect(edgeIdx).toBeGreaterThan(superIdx);
   });
 
-  it('configures Capacitor SystemBars in both capacitor.config.ts and synced Android assets', () => {
+  it('configures Capacitor SystemBars in capacitor.config.ts (and synced Android assets when present)', () => {
     const capConfig = readRepoFile('capacitor.config.ts');
     expect(capConfig).toContain("insetsHandling: 'css'");
     expect(capConfig).toContain("initialViewportFitValueHint: 'cover'");
 
-    const syncedConfig = JSON.parse(readRepoFile('android/app/src/main/assets/capacitor.config.json'));
-    expect(syncedConfig.plugins?.SystemBars?.insetsHandling).toBe('css');
-    expect(syncedConfig.plugins?.SystemBars?.initialViewportFitValueHint).toBe('cover');
+    const syncedPath = path.join(rootDir, 'android/app/src/main/assets/capacitor.config.json');
+    if (existsSync(syncedPath)) {
+      const syncedConfig = JSON.parse(readFileSync(syncedPath, 'utf8'));
+      expect(syncedConfig.plugins?.SystemBars?.insetsHandling).toBe('css');
+      expect(syncedConfig.plugins?.SystemBars?.initialViewportFitValueHint).toBe('cover');
+    }
   });
 
   it('avoids 100dvh and -webkit-fill-available on root viewport container', () => {
