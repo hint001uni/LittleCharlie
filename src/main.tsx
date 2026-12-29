@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
+import { hasOpenOverlay } from '@/app/backNav';
 import './index.css';
 import App from './App';
 
@@ -15,17 +16,35 @@ if (Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && 'service
 }
 
 // Ensure iOS/web PWAs immediately switch to freshly deployed bundles instead of staying on stale Workbox caches.
-// Only reload when replacing an existing controller (never on initial first-visit SW claim, which would close open modals).
+// Never reload on initial first-visit SW claim, and defer reload while an overlay/modal is open.
 if (!Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  const hadController = Boolean(navigator.serviceWorker.controller);
+  let hadController = Boolean(navigator.serviceWorker.controller);
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloading) return;
+  let pendingReload = false;
+
+  const tryReload = () => {
+    if (reloading || hasOpenOverlay()) return;
     reloading = true;
     window.location.reload();
+  };
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) {
+      hadController = true;
+      return;
+    }
+    if (hasOpenOverlay()) {
+      pendingReload = true;
+      return;
+    }
+    tryReload();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      if (pendingReload) {
+        tryReload();
+        return;
+      }
       void navigator.serviceWorker.getRegistration().then((reg) => reg?.update());
     }
   });

@@ -256,25 +256,29 @@ Deno.serve(async (req) => {
   ): Promise<boolean> {
     if (sub.endpoint.startsWith('fcm:')) {
       if (!firebaseSa) return false;
-      const accessToken = await ensureFcmToken();
-      if (!accessToken) return false;
-      const token = sub.endpoint.slice(4);
-      const result = await sendFcmDataMessage({
-        sa: firebaseSa,
-        accessToken,
-        token,
-        data: {
-          title: payload.title,
-          body: payload.body,
-          tag: payload.tag,
-          action: payload.action ?? 'alert',
-          ...(payload.startMs ? { startMs: payload.startMs } : {})
+      try {
+        const accessToken = await ensureFcmToken();
+        if (!accessToken) return false;
+        const token = sub.endpoint.slice(4);
+        const result = await sendFcmDataMessage({
+          sa: firebaseSa,
+          accessToken,
+          token,
+          data: {
+            title: payload.title,
+            body: payload.body,
+            tag: payload.tag,
+            action: payload.action ?? 'alert',
+            ...(payload.startMs ? { startMs: payload.startMs } : {})
+          }
+        });
+        if (result.unregistered) {
+          await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
         }
-      });
-      if (result.unregistered) {
-        await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+        return result.ok;
+      } catch {
+        return false;
       }
-      return result.ok;
     }
 
     if (!isAllowedWebPushEndpoint(sub.endpoint)) {

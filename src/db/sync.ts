@@ -300,6 +300,7 @@ export async function enqueueAllLocalForSync(): Promise<void> {
     const rows = await table.toArray();
     for (const row of rows as Array<{ id?: string; blob?: Blob }>) {
       if (!row?.id) continue;
+      markLocalWrite(table.name, row.id);
       const payload = table.name === 'photos' ? { ...row, blob: undefined } : row;
       queueItems.push({
         table: table.name,

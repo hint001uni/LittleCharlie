@@ -100,7 +100,7 @@ export function MoreTab() {
     a.href = url;
     a.download = `baby-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     showToast('Backup JSON downloaded');
   }
 
@@ -157,7 +157,7 @@ export function MoreTab() {
       {editChildOpen && activeChild && (
         <div
           className="fixed inset-0 z-50 flex flex-col max-w-[480px] mx-auto"
-          style={{ backgroundColor: 'var(--bg)' }}
+          style={{ backgroundColor: 'var(--bg)', paddingBottom: 'env(safe-area-inset-bottom)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Edit Child Profile"

@@ -22,9 +22,10 @@ describe('importAllDataJson validation', () => {
       await fn();
     }) as unknown as typeof db.transaction);
 
+    vi.spyOn(db.syncQueue, 'clear').mockResolvedValue(undefined);
     for (const table of db.tables) {
-      if (table.name === 'syncQueue') continue;
       vi.spyOn(table, 'clear').mockResolvedValue(undefined);
+      if (table.name === 'syncQueue') continue;
       vi.spyOn(table, 'bulkPut').mockImplementation((async (rows: unknown[]) => {
         captured[table.name] = rows;
         return '' as never;

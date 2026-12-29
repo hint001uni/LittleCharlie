@@ -118,19 +118,28 @@ export function evaluateAbnormalityAlerts(params: {
     });
   }
 
-  // 5. Low total sleep in last 24h (scaled by age)
-  const sleepMins24h = params.sleeps
-    .filter((s) => Date.parse(s.endUtc ?? nowIso) >= twentyFourHoursAgo)
-    .reduce((acc, s) => {
-      const start = Math.max(Date.parse(s.startUtc), twentyFourHoursAgo);
-      const end = Date.parse(s.endUtc ?? nowIso);
-      return acc + Math.max(0, Math.round((end - start) / 60000));
-    }, 0);
+  // 5. Low total sleep in last 24h (scaled by age, excluding paused time, requiring >=24h history)
+  const sleepMins24h = params.sleeps.reduce((acc, s) => {
+    const rawStart = Date.parse(s.startUtc);
+    const rawEnd = Date.parse(s.endUtc ?? s.pausedAtUtc ?? nowIso);
+    if (Number.isNaN(rawStart) || Number.isNaN(rawEnd)) return acc;
+    const clampedEnd = Math.min(rawEnd, nowMs);
+    if (clampedEnd <= twentyFourHoursAgo || clampedEnd <= rawStart) return acc;
+    const totalWallMs = clampedEnd - rawStart;
+    const pausedMs = Math.max(0, Math.min(totalWallMs, (s.pausedTotalSeconds ?? 0) * 1000));
+    const activeRatio = (totalWallMs - pausedMs) / totalWallMs;
+    const winStart = Math.max(rawStart, twentyFourHoursAgo);
+    return acc + Math.max(0, Math.round(((clampedEnd - winStart) * activeRatio) / 60000));
+  }, 0);
   const ageMinSleepHours =
     ageMonths >= 36 ? Math.min(params.rules.minSleepHours24h, 9)
     : ageMonths >= 12 ? Math.min(params.rules.minSleepHours24h, 10)
     : params.rules.minSleepHours24h;
-  if (params.sleeps.length > 0 && sleepMins24h < ageMinSleepHours * 60) {
+  const has24hSleepHistory = params.sleeps.some((s) => {
+    const ms = Date.parse(s.startUtc);
+    return !Number.isNaN(ms) && ms <= twentyFourHoursAgo;
+  });
+  if (params.sleeps.length > 0 && has24hSleepHistory && sleepMins24h < ageMinSleepHours * 60) {
     alerts.push({
       id: 'alert-low-sleep',
       severity: 'watch',

@@ -20,7 +20,7 @@ interface SleepModalProps {
 }
 
 export function SleepModal({ open, editing, onClose }: SleepModalProps) {
-  const { sleeps, startSleep, pauseSleep, resumeSleep, discardSleep, saveSleep, updateSleep, deleteSleep, showToast } = useApp();
+  const { sleeps, startSleep, pauseSleep, resumeSleep, discardSleep, saveSleep, logManualSleep, updateSleep, deleteSleep, showToast } = useApp();
 
   const activeSleep = editing ?? sleeps.find((s) => !s.endUtc) ?? null;
   const isEditingCompleted = Boolean(editing?.endUtc);
@@ -47,7 +47,8 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
   useBackClose(open, onClose);
   useBackClose(togOpen, () => setTogOpen(false));
 
-  // Sync local form fields when modal opens or activeSleep changes
+  // Sync local form fields only when modal opens or editing target changes
+  // (never wipe typed notes/edits when tapping START creates a new activeSleep)
   useEffect(() => {
     if (!open) return;
     if (activeSleep) {
@@ -68,7 +69,8 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       setNotes('');
       setShowNotes(false);
     }
-  }, [open, activeSleep?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id]);
 
   // 1-second tick only while timer is actively running
   const isRunning = Boolean(activeSleep && !activeSleep.endUtc && !activeSleep.pausedAtUtc);
@@ -192,17 +194,14 @@ export function SleepModal({ open, editing, onClose }: SleepModalProps) {
       showToast('Timer not started, nothing to log');
       return;
     }
-    // Manual sleep entry when user explicitly edited Start/End times
+    // Manual sleep entry when user explicitly edited Start/End times (no live timer side effects)
     onClose();
-    const created = await startSleep(kind, parsedStart);
-    if (created) {
-      await saveSleep(created.id, {
-        startUtc: parsedStart,
-        endUtc: Date.parse(parsedEnd) >= Date.parse(parsedStart) ? parsedEnd : nowIso,
-        kind,
-        notes: notes.trim() || undefined
-      });
-    }
+    await logManualSleep(
+      kind,
+      parsedStart,
+      Date.parse(parsedEnd) >= Date.parse(parsedStart) ? parsedEnd : nowIso,
+      notes.trim() || undefined
+    );
   }
 
   return (

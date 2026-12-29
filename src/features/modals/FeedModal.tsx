@@ -65,7 +65,7 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
       setNotes(activeNursing?.notes ?? '');
       setShowNotes(Boolean(activeNursing?.notes));
     }
-  }, [open, initialTab, editing?.id, activeNursing?.id]);
+  }, [open, initialTab, editing?.id]);
 
   const isNursingRunning = Boolean(activeNursing?.activeSide);
   useEffect(() => {
@@ -94,6 +94,7 @@ export function FeedModal({ open, initialTab = 'nursing', editing, onClose }: Fe
       onClose();
       await updateFeed(editing.id, {
         startUtc: startIso,
+        ...(tab === 'bottle' ? { endUtc: startIso } : {}),
         mode: tab === 'nursing' ? 'breast' : bottleType,
         amountMl: tab === 'bottle' ? amountMl : undefined,
         notes: notes.trim() || undefined

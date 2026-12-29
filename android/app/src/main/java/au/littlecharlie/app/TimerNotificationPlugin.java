@@ -262,19 +262,16 @@ public class TimerNotificationPlugin extends Plugin {
         Context ctx = getContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-                if (getActivity() != null) {
-                    ActivityCompat.requestPermissions(
-                        getActivity(),
-                        new String[] { Manifest.permission.POST_NOTIFICATIONS },
-                        REQ_POST_NOTIF
-                    );
-                }
-                call.resolve();
-                return;
+                != PackageManager.PERMISSION_GRANTED && getActivity() != null) {
+                ActivityCompat.requestPermissions(
+                    getActivity(),
+                    new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                    REQ_POST_NOTIF
+                );
             }
         }
 
+        // Always update the Home Screen widget (and post notification if permission is granted)
         showActiveTimerNotification(ctx, tag, title, body, startMs);
         call.resolve();
     }

@@ -208,6 +208,7 @@ export async function importAllDataJson(jsonText: string): Promise<void> {
   }
 
   await db.transaction('rw', db.tables, async () => {
+    await db.syncQueue.clear();
     for (const { table, rows } of validTableEntries) {
       await table.clear();
       if (rows.length > 0) {

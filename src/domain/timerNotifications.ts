@@ -99,9 +99,13 @@ export function createPendingActionDrainer(deps: {
 }
 
 export function subscribeNativeTimerActions(
-  onAction: (event: NativeTimerActionEvent) => Promise<void> | void
+  onAction: (event: NativeTimerActionEvent) => Promise<void> | void,
+  onInitialDrainComplete?: () => void
 ): () => void {
-  if (!Capacitor.isNativePlatform()) return () => {};
+  if (!Capacitor.isNativePlatform()) {
+    onInitialDrainComplete?.();
+    return () => {};
+  }
   let disposed = false;
   let removeHandle: (() => Promise<void>) | null = null;
 
@@ -116,7 +120,9 @@ export function subscribeNativeTimerActions(
     onAction
   });
 
-  void drainer.drain();
+  void drainer.drain().finally(() => {
+    if (!disposed) onInitialDrainComplete?.();
+  });
 
   const onVisibility = () => {
     if (document.visibilityState === 'visible') {

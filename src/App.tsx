@@ -360,7 +360,7 @@ function AppShell() {
       {settingsOpen && (
         <div
           className="fixed inset-0 z-40 flex flex-col max-w-[480px] mx-auto"
-          style={{ backgroundColor: 'var(--bg)' }}
+          style={{ backgroundColor: 'var(--bg)', paddingBottom: 'env(safe-area-inset-bottom)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Settings"
@@ -424,7 +424,7 @@ function AppShell() {
           backgroundColor: 'var(--nav-bg)',
           borderColor: 'var(--border)',
           backdropFilter: 'blur(12px)',
-          paddingBottom: '0.5rem'
+          paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))'
         }}
       >
         {navItems.map((item) => {
