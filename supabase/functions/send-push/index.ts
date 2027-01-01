@@ -270,7 +270,16 @@ Deno.serve(async (req) => {
 
   async function dispatchToSub(
     sub: PushSubRow,
-    payload: { title: string; body: string; tag: string; action?: string; startMs?: string }
+    payload: {
+      title: string;
+      body: string;
+      tag: string;
+      action?: string;
+      startMs?: string;
+      recordId?: string;
+      silent?: boolean;
+      urgent?: boolean;
+    }
   ): Promise<boolean> {
     if (sub.endpoint.startsWith('fcm:')) {
       if (!firebaseSa) return false;
@@ -287,7 +296,9 @@ Deno.serve(async (req) => {
             body: payload.body,
             tag: payload.tag,
             action: payload.action ?? 'alert',
-            ...(payload.startMs ? { startMs: payload.startMs } : {})
+            ...(payload.startMs ? { startMs: payload.startMs } : {}),
+            ...(payload.recordId ? { recordId: payload.recordId } : {}),
+            ...(payload.silent ? { silent: 'true' } : {})
           }
         });
         if (result.unregistered) {
@@ -309,8 +320,14 @@ Deno.serve(async (req) => {
         JSON.stringify({
           title: payload.title,
           body: payload.body,
-          tag: payload.tag
-        })
+          tag: payload.tag,
+          action: payload.action ?? 'alert',
+          ...(payload.silent ? { silent: true } : {})
+        }),
+        {
+          TTL: 3600,
+          urgency: payload.urgent ? 'high' : 'normal'
+        }
       );
       return true;
     } catch (err: unknown) {
@@ -322,7 +339,15 @@ Deno.serve(async (req) => {
     }
   }
 
-  let body: { mode?: string; householdId?: string; excludeEndpoint?: string } = {};
+  let body: {
+    mode?: string;
+    householdId?: string;
+    excludeEndpoint?: string;
+    reminderId?: string;
+    startMs?: number;
+    recordId?: string;
+    silent?: boolean;
+  } = {};
   try {
     body = await req.json();
   } catch {
@@ -365,12 +390,15 @@ Deno.serve(async (req) => {
   let remQuery = admin
     .from('push_reminders')
     .select('*')
-    .is('sent_at', null)
-    .lte('due_at', nowIso)
-    .order('due_at', { ascending: true })
-    .limit(50);
-  if (body.householdId) {
-    remQuery = remQuery.eq('household_id', body.householdId);
+    .is('sent_at', null);
+  if (body.reminderId && body.householdId) {
+    // Immediate partner-triggered dispatch by explicit reminderId bypasses client-vs-server due_at clock skew
+    remQuery = remQuery.eq('id', body.reminderId).eq('household_id', body.householdId).limit(1);
+  } else {
+    remQuery = remQuery.lte('due_at', nowIso).order('due_at', { ascending: true }).limit(50);
+    if (body.householdId) {
+      remQuery = remQuery.eq('household_id', body.householdId);
+    }
   }
   const { data: reminders } = await remQuery;
 
@@ -415,12 +443,27 @@ Deno.serve(async (req) => {
         (idStr.startsWith('sleep-start-') || idStr.startsWith('feed-start-') || /^(Sleeping|Nursing\s*\()/i.test(rem.title))
           ? 'timer_start'
           : rem.category === 'partnerUpdates' &&
-              (idStr.startsWith('sleep-end-') || idStr.startsWith('feed-end-') || /^(Sleep|Nursing) ended/i.test(rem.title))
+              (idStr.startsWith('sleep-end-') || idStr.startsWith('feed-end-') || /^(Sleep|Nursing) (ended|paused|reset)/i.test(rem.title))
             ? 'timer_end'
             : 'alert';
+      const isTargeted = Boolean(body.reminderId && body.reminderId === idStr);
+      const silent =
+        action === 'timer_end' &&
+        ((isTargeted && Boolean(body.silent)) || /^(sleep|feed)-end-(pause|reset|del|switch)-/.test(idStr));
+      const matchedRecordId =
+        (isTargeted && typeof body.recordId === 'string' && body.recordId) ||
+        idStr.match(/^(?:sleep|feed)-(?:start|end)-(?:pause-|reset-|del-|switch-|resume-)?(.+)$/)?.[1] ||
+        undefined;
+      const bodyStartMs = isTargeted && typeof body.startMs === 'number' && Number.isFinite(body.startMs) ? body.startMs : NaN;
       const startMs =
         action === 'timer_start'
-          ? String(Number.isFinite(Date.parse(rem.due_at)) ? Date.parse(rem.due_at) : Date.now())
+          ? String(
+              Number.isFinite(bodyStartMs)
+                ? Math.round(bodyStartMs)
+                : Number.isFinite(Date.parse(rem.due_at))
+                  ? Date.parse(rem.due_at)
+                  : Date.now()
+            )
           : undefined;
       attempted++;
       const ok = await dispatchToSub(sub, {
@@ -428,7 +471,10 @@ Deno.serve(async (req) => {
         body: rem.body,
         tag,
         action,
-        startMs
+        startMs,
+        recordId: matchedRecordId,
+        silent,
+        urgent: rem.urgent
       });
       if (ok) {
         dispatched++;

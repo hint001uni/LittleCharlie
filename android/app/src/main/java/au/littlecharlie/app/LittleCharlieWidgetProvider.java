@@ -20,6 +20,11 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
     private static final String KEY_LAST_SLEEP = "lastSleep";
     private static final String KEY_LAST_FEED = "lastFeed";
     private static final String KEY_NURSING_SIDE = "nursingSide";
+    private static final String KEY_RECORD_ID = "recordId";
+    private static final String KEY_FEED_LEFT_SEC = "feedLeftSec";
+    private static final String KEY_FEED_RIGHT_SEC = "feedRightSec";
+    private static final String KEY_FEED_SIDE_STARTED_MS = "feedSideStartedMs";
+    private static final String KEY_PAUSED_TOTAL_SEC = "pausedTotalSec";
 
     public static boolean isSleepActive(Context ctx) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -71,18 +76,92 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
     }
 
     public static void setActiveTimer(Context ctx, String tag, String title, long startMs) {
+        setActiveTimer(ctx, tag, title, startMs, null, -1, -1, -1L, -1);
+    }
+
+    public static void setActiveTimer(Context ctx, String tag, String title, long startMs, String recordId) {
+        setActiveTimer(ctx, tag, title, startMs, recordId, -1, -1, -1L, -1);
+    }
+
+    public static void setActiveTimer(
+        Context ctx,
+        String tag,
+        String title,
+        long startMs,
+        String recordId,
+        int leftSec,
+        int rightSec,
+        long sideStartedMs,
+        int pausedTotalSec
+    ) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String prevTag = prefs.getString(KEY_ACTIVE_TAG, "");
+        String prevRecordId = prefs.getString(KEY_RECORD_ID, "");
         String resolvedTag = tag != null ? tag : TimerNotificationPlugin.TAG_SLEEP;
         String resolvedTitle = title != null ? title : "Timer running";
+        boolean tagChanged = !resolvedTag.equals(prevTag);
+        boolean recordChanged = recordId != null && !recordId.isEmpty() && !recordId.equals(prevRecordId);
+
         SharedPreferences.Editor editor = prefs.edit()
             .putString(KEY_ACTIVE_TAG, resolvedTag)
             .putString(KEY_TITLE, resolvedTitle)
             .putLong(KEY_START_MS, startMs);
-        if (TimerNotificationPlugin.TAG_FEED.equals(resolvedTag)) {
-            editor.putString(KEY_NURSING_SIDE, resolvedTitle.contains("(R)") ? "R" : "L");
+
+        if (recordId != null && !recordId.isEmpty()) {
+            editor.putString(KEY_RECORD_ID, recordId);
+        } else if (tagChanged) {
+            editor.putString(KEY_RECORD_ID, "");
+        }
+
+        if (TimerNotificationPlugin.TAG_SLEEP.equals(resolvedTag)) {
+            if (pausedTotalSec >= 0) {
+                editor.putInt(KEY_PAUSED_TOTAL_SEC, pausedTotalSec);
+            } else if (tagChanged || recordChanged) {
+                editor.putInt(KEY_PAUSED_TOTAL_SEC, 0);
+            }
+        } else if (TimerNotificationPlugin.TAG_FEED.equals(resolvedTag)) {
+            String side = resolvedTitle.contains("(R)") ? "R" : "L";
+            editor.putString(KEY_NURSING_SIDE, side);
+            if (leftSec >= 0 && rightSec >= 0) {
+                editor.putInt(KEY_FEED_LEFT_SEC, leftSec);
+                editor.putInt(KEY_FEED_RIGHT_SEC, rightSec);
+                editor.putLong(KEY_FEED_SIDE_STARTED_MS, sideStartedMs > 0L ? sideStartedMs : System.currentTimeMillis());
+            } else if (tagChanged || recordChanged || prefs.getLong(KEY_FEED_SIDE_STARTED_MS, 0L) <= 0L) {
+                editor.putInt(KEY_FEED_LEFT_SEC, 0);
+                editor.putInt(KEY_FEED_RIGHT_SEC, 0);
+                editor.putLong(KEY_FEED_SIDE_STARTED_MS, startMs);
+            }
         }
         editor.apply();
         updateAllWidgets(ctx);
+    }
+
+    public static int getPausedTotalSeconds(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return Math.max(0, prefs.getInt(KEY_PAUSED_TOTAL_SEC, 0));
+    }
+
+    public static String getActiveRecordId(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return prefs.getString(KEY_RECORD_ID, "");
+    }
+
+    public static String getNursingSide(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return prefs.getString(KEY_NURSING_SIDE, "L");
+    }
+
+    public static int getFeedSideSeconds(Context ctx, String side, long nowMs) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int base = "R".equals(side) ? prefs.getInt(KEY_FEED_RIGHT_SEC, 0) : prefs.getInt(KEY_FEED_LEFT_SEC, 0);
+        String curSide = prefs.getString(KEY_NURSING_SIDE, "L");
+        if (side.equals(curSide) && isFeedActive(ctx)) {
+            long started = prefs.getLong(KEY_FEED_SIDE_STARTED_MS, 0L);
+            if (started <= 0L) started = prefs.getLong(KEY_START_MS, nowMs);
+            int delta = (int) Math.max(0L, (nowMs - started) / 1000L);
+            return base + delta;
+        }
+        return base;
     }
 
     public static long getActiveStartMs(Context ctx, long fallbackMs) {
@@ -92,10 +171,21 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
     }
 
     public static String toggleNursingTitleSide(Context ctx) {
+        return toggleNursingTitleSide(ctx, System.currentTimeMillis());
+    }
+
+    public static String toggleNursingTitleSide(Context ctx, long nowMs) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String curSide = prefs.getString(KEY_NURSING_SIDE, "L");
+        int leftSec = getFeedSideSeconds(ctx, "L", nowMs);
+        int rightSec = getFeedSideSeconds(ctx, "R", nowMs);
         String nextSide = "R".equals(curSide) ? "L" : "R";
-        prefs.edit().putString(KEY_NURSING_SIDE, nextSide).apply();
+        prefs.edit()
+            .putString(KEY_NURSING_SIDE, nextSide)
+            .putInt(KEY_FEED_LEFT_SEC, leftSec)
+            .putInt(KEY_FEED_RIGHT_SEC, rightSec)
+            .putLong(KEY_FEED_SIDE_STARTED_MS, nowMs)
+            .apply();
         String cur = prefs.getString(KEY_TITLE, "Nursing (" + curSide + ")");
         if (cur != null && (cur.contains("(L)") || cur.contains("(R)"))) {
             return cur.replace("(L)", "(" + nextSide + ")").replace("(R)", "(" + nextSide + ")");
@@ -113,6 +203,11 @@ public class LittleCharlieWidgetProvider extends AppWidgetProvider {
             .putString(KEY_ACTIVE_TAG, "")
             .putString(KEY_TITLE, "LittleCharlie")
             .putLong(KEY_START_MS, 0L)
+            .putString(KEY_RECORD_ID, "")
+            .putInt(KEY_FEED_LEFT_SEC, 0)
+            .putInt(KEY_FEED_RIGHT_SEC, 0)
+            .putLong(KEY_FEED_SIDE_STARTED_MS, 0L)
+            .putInt(KEY_PAUSED_TOTAL_SEC, 0)
             .apply();
         updateAllWidgets(ctx);
     }

@@ -55,18 +55,49 @@ public class TimerNotificationPlugin extends Plugin {
         super.handleOnDestroy();
     }
 
-    public static synchronized void enqueuePendingAction(Context ctx, String action, long timestampMs) {
+    public static synchronized String enqueuePendingAction(Context ctx, String action, long timestampMs) {
+        return enqueuePendingAction(ctx, action, timestampMs, null);
+    }
+
+    public static synchronized String enqueuePendingAction(Context ctx, String action, long timestampMs, String recordId) {
         SharedPreferences prefs = ctx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        String id = UUID.randomUUID().toString();
         try {
             JSONArray queue = new JSONArray(prefs.getString(KEY_PENDING_QUEUE, "[]"));
             JSONObject item = new JSONObject();
-            item.put("id", UUID.randomUUID().toString());
+            item.put("id", id);
             item.put("action", action);
             item.put("timestampMs", timestampMs);
+            if (recordId != null && !recordId.isEmpty()) {
+                item.put("recordId", recordId);
+            }
+            item.put("cloudSynced", false);
             queue.put(item);
             prefs.edit().putString(KEY_PENDING_QUEUE, queue.toString()).commit();
         } catch (Exception ignored) {
             // Ignore serialization errors
+        }
+        return id;
+    }
+
+    public static synchronized void markPendingActionCloudSynced(Context ctx, String actionId) {
+        if (actionId == null || actionId.isEmpty()) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        try {
+            JSONArray arr = new JSONArray(prefs.getString(KEY_PENDING_QUEUE, "[]"));
+            boolean changed = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.getJSONObject(i);
+                if (actionId.equals(item.optString("id", ""))) {
+                    item.put("cloudSynced", true);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                prefs.edit().putString(KEY_PENDING_QUEUE, arr.toString()).commit();
+            }
+        } catch (Exception ignored) {
+            // Ignore
         }
     }
 
@@ -106,8 +137,36 @@ public class TimerNotificationPlugin extends Plugin {
         String body,
         long startMs
     ) {
+        showActiveTimerNotification(ctx, tag, title, body, startMs, null);
+    }
+
+    public static void showActiveTimerNotification(
+        Context ctx,
+        String tag,
+        String title,
+        String body,
+        long startMs,
+        String recordId
+    ) {
+        showActiveTimerNotification(ctx, tag, title, body, startMs, recordId, -1, -1, -1L, -1);
+    }
+
+    public static void showActiveTimerNotification(
+        Context ctx,
+        String tag,
+        String title,
+        String body,
+        long startMs,
+        String recordId,
+        int leftSec,
+        int rightSec,
+        long sideStartedMs,
+        int pausedTotalSec
+    ) {
         // Always update the Home Screen widget first even if notification permission is denied
-        LittleCharlieWidgetProvider.setActiveTimer(ctx, tag, title, startMs);
+        LittleCharlieWidgetProvider.setActiveTimer(
+            ctx, tag, title, startMs, recordId, leftSec, rightSec, sideStartedMs, pausedTotalSec
+        );
 
         ensureChannel(ctx);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -256,8 +315,17 @@ public class TimerNotificationPlugin extends Plugin {
         String tag = call.getString("tag", "lc-active-sleep");
         String title = call.getString("title", "Timer running");
         String body = call.getString("body", "Active timer");
+        String recordId = call.getString("recordId", null);
         Long startMsObj = call.getLong("startMs");
         long startMs = startMsObj != null ? startMsObj : System.currentTimeMillis();
+        Integer leftSecObj = call.getInt("leftSeconds");
+        Integer rightSecObj = call.getInt("rightSeconds");
+        Long sideStartedObj = call.getLong("activeSideStartedMs");
+        Integer pausedSecObj = call.getInt("pausedTotalSeconds");
+        int leftSec = leftSecObj != null ? leftSecObj : -1;
+        int rightSec = rightSecObj != null ? rightSecObj : -1;
+        long sideStartedMs = sideStartedObj != null ? sideStartedObj : -1L;
+        int pausedTotalSec = pausedSecObj != null ? pausedSecObj : -1;
 
         Context ctx = getContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -272,7 +340,56 @@ public class TimerNotificationPlugin extends Plugin {
         }
 
         // Always update the Home Screen widget (and post notification if permission is granted)
-        showActiveTimerNotification(ctx, tag, title, body, startMs);
+        showActiveTimerNotification(
+            ctx, tag, title, body, startMs, recordId, leftSec, rightSec, sideStartedMs, pausedTotalSec
+        );
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void configureWidgetSync(PluginCall call) {
+        WidgetCloudSync.saveConfig(
+            getContext(),
+            call.getString("supabaseUrl", ""),
+            call.getString("supabaseAnonKey", ""),
+            call.getString("householdId", ""),
+            call.getString("activeChildId", ""),
+            call.getString("authStorageKey", ""),
+            call.getString("fcmEndpoint", "")
+        );
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearWidgetSync(PluginCall call) {
+        WidgetCloudSync.clearConfigAndAuth(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getAuthStorageItem(PluginCall call) {
+        String key = call.getString("key", "");
+        JSObject ret = new JSObject();
+        ret.put("value", key != null && !key.isEmpty() ? WidgetCloudSync.getAuthItem(getContext(), key) : null);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setAuthStorageItem(PluginCall call) {
+        String key = call.getString("key", "");
+        String value = call.getString("value", "");
+        if (key != null && !key.isEmpty() && value != null) {
+            WidgetCloudSync.setAuthItem(getContext(), key, value);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void removeAuthStorageItem(PluginCall call) {
+        String key = call.getString("key", "");
+        if (key != null && !key.isEmpty()) {
+            WidgetCloudSync.removeAuthItem(getContext(), key);
+        }
         call.resolve();
     }
 

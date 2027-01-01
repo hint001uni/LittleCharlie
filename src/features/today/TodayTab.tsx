@@ -11,6 +11,7 @@ import {
   Utensils
 } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
+import { DEFAULT_PUSH_PREFS, subscribeToWebPush } from '@/sync/push';
 import { evaluateAbnormalityAlerts, getFoodRevisitRecommendations } from '@/domain/alerts';
 import { getAgeBaseline, predictSchedule } from '@/domain/predictions';
 import {
@@ -41,6 +42,7 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
   const {
     activeChild,
     settings,
+    cloudAuth,
     sleeps,
     feeds,
     nappies,
@@ -181,9 +183,21 @@ export function TodayTab({ onOpenSickness }: TodayTabProps) {
               type="button"
               onClick={() => {
                 // Synchronous user gesture required by iOS Safari WebKit
-                void Notification.requestPermission().then((p) => {
+                void Notification.requestPermission().then(async (p) => {
                   setNotifBannerDismissed(true);
-                  showToast(p === 'granted' ? 'Notifications enabled' : 'Notifications dismissed');
+                  if (p === 'granted') {
+                    if (cloudAuth.signedIn) {
+                      await subscribeToWebPush({
+                        householdId: settings.householdId,
+                        prefs: settings.pushPrefs ?? DEFAULT_PUSH_PREFS,
+                        quietStart: settings.alertRules.quietHoursStart || '22:00',
+                        quietEnd: settings.alertRules.quietHoursEnd || '07:00'
+                      });
+                    }
+                    showToast('Notifications enabled');
+                  } else {
+                    showToast('Notifications dismissed');
+                  }
                 });
               }}
               className="btn-press px-3 py-1.5 rounded-xl font-semibold min-h-[40px]"

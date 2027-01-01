@@ -13,7 +13,7 @@ function isNativeAndroid(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
-function getStoredFcmEndpoint(): string | undefined {
+export function getStoredFcmEndpoint(): string | undefined {
   try {
     const token = localStorage.getItem(FCM_TOKEN_STORAGE_KEY);
     return token ? `fcm:${token}` : undefined;
@@ -262,6 +262,55 @@ export async function syncNativeFcmTokenIfChanged(params: {
   }
 }
 
+export async function syncWebPushSubscriptionIfGranted(params: {
+  householdId: string;
+  prefs: PushPreferences;
+  quietStart: string;
+  quietEnd: string;
+}): Promise<boolean> {
+  if (isNativeAndroid()) return false;
+  if (!isPushSupported() || !isVapidConfigured()) return false;
+  if (Notification.permission !== 'granted') return false;
+
+  const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+  if (!vapidPublicKey) return false;
+
+  try {
+    const client = await getSupabaseClient();
+    if (!client) return false;
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return false;
+
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+      });
+    }
+    const json = sub.toJSON();
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Australia/Adelaide';
+    const { error } = await client.from('push_subscriptions').upsert(
+      {
+        endpoint: sub.endpoint,
+        household_id: params.householdId,
+        p256dh: json.keys?.p256dh ?? '',
+        auth: json.keys?.auth ?? '',
+        prefs: params.prefs,
+        timezone,
+        quiet_start: params.quietStart,
+        quiet_end: params.quietEnd,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'endpoint' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function syncPushPreferences(params: {
   householdId: string;
   prefs: PushPreferences;
@@ -344,13 +393,17 @@ export async function schedulePushReminder(params: {
   }
 }
 
-export async function cancelPushReminder(id: string): Promise<void> {
+export async function cancelPushReminder(id: string, householdId?: string): Promise<void> {
   try {
     const client = await getSupabaseClient();
     if (!client) return;
     const { data: sessionData } = await client.auth.getSession();
     if (!sessionData.session) return;
-    await client.from('push_reminders').delete().eq('id', id);
+    let query = client.from('push_reminders').delete().eq('id', id);
+    if (householdId) {
+      query = query.eq('household_id', householdId);
+    }
+    await query;
   } catch {
     // Best effort
   }
@@ -361,18 +414,22 @@ export async function sendPartnerTimerPush(params: {
   id: string;
   title: string;
   body: string;
+  startMs?: number;
+  recordId?: string;
+  silent?: boolean;
 }): Promise<void> {
   try {
     const client = await getSupabaseClient();
     if (!client) return;
     const { data: sessionData } = await client.auth.getSession();
     if (!sessionData.session) return;
+    // Shift due_at 5s into the past so client-ahead clock skew never causes immediate dispatch to miss the row
     await schedulePushReminder({
       id: params.id,
       householdId: params.householdId,
       category: 'partnerUpdates',
       urgent: true,
-      dueAtUtc: new Date().toISOString(),
+      dueAtUtc: new Date(Date.now() - 5000).toISOString(),
       title: params.title,
       body: params.body
     });
@@ -388,12 +445,17 @@ export async function sendPartnerTimerPush(params: {
         // Ignore if SW subscription lookup fails
       }
     }
-    // Trigger immediate delivery to partner devices (excluding this originating phone)
-    void client.functions.invoke('send-push', {
+    // Await immediate delivery to partner devices (excluding this originating phone)
+    // so iOS Safari does not cancel the request when the app is immediately backgrounded.
+    await client.functions.invoke('send-push', {
       body: {
         mode: 'cron',
         householdId: params.householdId,
-        ...(excludeEndpoint ? { excludeEndpoint } : {})
+        reminderId: params.id,
+        ...(excludeEndpoint ? { excludeEndpoint } : {}),
+        ...(typeof params.startMs === 'number' && Number.isFinite(params.startMs) ? { startMs: params.startMs } : {}),
+        ...(params.recordId ? { recordId: params.recordId } : {}),
+        ...(params.silent ? { silent: true } : {})
       }
     });
   } catch {

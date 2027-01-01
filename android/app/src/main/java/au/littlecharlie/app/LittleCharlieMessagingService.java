@@ -11,6 +11,9 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.Map;
 
 public class LittleCharlieMessagingService extends FirebaseMessagingService {
@@ -38,6 +41,7 @@ public class LittleCharlieMessagingService extends FirebaseMessagingService {
             .edit()
             .putString("fcm_token", token)
             .apply();
+        WidgetCloudSync.updateFcmEndpoint(this, token);
     }
 
     @Override
@@ -50,6 +54,8 @@ public class LittleCharlieMessagingService extends FirebaseMessagingService {
         String tag = data.get("tag");
         String action = data.get("action");
         String startMsStr = data.get("startMs");
+        String recordId = data.get("recordId");
+        boolean silent = "true".equals(data.get("silent"));
 
         if (title == null || title.isEmpty()) title = "LittleCharlie";
         if (body == null) body = "";
@@ -64,12 +70,28 @@ public class LittleCharlieMessagingService extends FirebaseMessagingService {
                     // Fallback to current time
                 }
             }
-            TimerNotificationPlugin.showActiveTimerNotification(this, tag, title, body, startMs);
+            // Enforce mutually exclusive timers on the lock screen and Home Screen widget
+            if (TimerNotificationPlugin.TAG_SLEEP.equals(tag)) {
+                TimerNotificationPlugin.clearActiveTimerNotification(this, TimerNotificationPlugin.TAG_FEED);
+            } else if (TimerNotificationPlugin.TAG_FEED.equals(tag)) {
+                TimerNotificationPlugin.clearActiveTimerNotification(this, TimerNotificationPlugin.TAG_SLEEP);
+            }
+            TimerNotificationPlugin.showActiveTimerNotification(this, tag, title, body, startMs, recordId);
             return;
         }
 
         if ("timer_end".equals(action)) {
             TimerNotificationPlugin.clearActiveTimerNotification(this, tag);
+            if (silent) {
+                return;
+            }
+            SimpleDateFormat sdf = new SimpleDateFormat("h:mm a", Locale.getDefault());
+            String timeText = sdf.format(new Date()).toLowerCase(Locale.getDefault());
+            if (TimerNotificationPlugin.TAG_SLEEP.equals(tag)) {
+                LittleCharlieWidgetProvider.recordLastSleepTime(this, timeText);
+            } else if (TimerNotificationPlugin.TAG_FEED.equals(tag)) {
+                LittleCharlieWidgetProvider.recordLastFeedTime(this, timeText);
+            }
         }
 
         showAlertNotification(tag, title, body);

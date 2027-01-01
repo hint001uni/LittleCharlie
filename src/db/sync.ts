@@ -1,9 +1,17 @@
+import { Capacitor } from '@capacitor/core';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import {
+  clearNativeWidgetSync,
+  getNativeAuthStorageItem,
+  removeNativeAuthStorageItem,
+  setNativeAuthStorageItem
+} from '@/domain/timerNotifications';
 import { db } from './database';
 import type { SyncQueueItem } from '@/types/models';
 
 let cachedClient: SupabaseClient | null = null;
 let flushInFlight: Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase'; error?: string }> | null = null;
+let flushQueuedAgain = false;
 const recentLocalWrites = new Map<string, number>();
 const LOCAL_WRITE_IMMUNITY_MS = 15_000;
 
@@ -39,6 +47,69 @@ export function isCloudConfigured(): boolean {
   return Boolean(url && anonKey);
 }
 
+export function getSupabaseAuthStorageKey(): string {
+  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '';
+  try {
+    const host = new URL(url).hostname;
+    const ref = host.split('.')[0];
+    if (ref) return `sb-${ref}-auth-token`;
+  } catch {
+    // Fallback
+  }
+  return 'sb-littlecharlie-auth-token';
+}
+
+export function getSupabaseConfigForNative(): {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  authStorageKey: string;
+} | null {
+  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!supabaseUrl || !supabaseAnonKey) return null;
+  return {
+    supabaseUrl,
+    supabaseAnonKey,
+    authStorageKey: getSupabaseAuthStorageKey()
+  };
+}
+
+function createNativeAuthStorage() {
+  return {
+    async getItem(key: string): Promise<string | null> {
+      const nativeVal = await getNativeAuthStorageItem(key);
+      if (nativeVal !== null) return nativeVal;
+      try {
+        const localVal = localStorage.getItem(key);
+        if (localVal !== null) {
+          // One-time seamless migration for already-signed-in Android users upgrading from v1.14
+          await setNativeAuthStorageItem(key, localVal);
+          return localVal;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      return null;
+    },
+    async setItem(key: string, value: string): Promise<void> {
+      await setNativeAuthStorageItem(key, value);
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    async removeItem(key: string): Promise<void> {
+      await removeNativeAuthStorageItem(key);
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+}
+
 // Dynamic import keeps @supabase/supabase-js (~65 KB) out of the initial offline startup bundle
 export async function getSupabaseClient(): Promise<SupabaseClient | null> {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -46,8 +117,14 @@ export async function getSupabaseClient(): Promise<SupabaseClient | null> {
   if (!url || !anonKey) return null;
   if (!cachedClient) {
     const { createClient } = await import('@supabase/supabase-js');
+    const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
     cachedClient = createClient(url, anonKey, {
-      auth: { persistSession: true, autoRefreshToken: true }
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        storageKey: getSupabaseAuthStorageKey(),
+        ...(isNativeAndroid ? { storage: createNativeAuthStorage() } : {})
+      }
     });
   }
   return cachedClient;
@@ -77,6 +154,7 @@ export async function signInWithFamilyPassphrase(passphrase: string, overrideEma
 export async function signOutFamily(): Promise<void> {
   const client = await getSupabaseClient();
   if (client) await client.auth.signOut();
+  clearNativeWidgetSync();
 }
 
 export function compactSyncQueue(items: SyncQueueItem[]): SyncQueueItem[] {
@@ -87,9 +165,45 @@ export function compactSyncQueue(items: SyncQueueItem[]): SyncQueueItem[] {
   return Array.from(map.values());
 }
 
+export async function syncNativeRefreshedSession(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  try {
+    const client = await getSupabaseClient();
+    if (!client) return;
+    const raw = await getNativeAuthStorageItem(getSupabaseAuthStorageKey());
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { access_token?: string; refresh_token?: string };
+    if (!parsed.access_token || !parsed.refresh_token) return;
+    const { data } = await client.auth.getSession();
+    if (data.session?.refresh_token && data.session.refresh_token !== parsed.refresh_token) {
+      await client.auth.setSession({
+        access_token: parsed.access_token,
+        refresh_token: parsed.refresh_token
+      });
+    }
+  } catch {
+    // Best effort
+  }
+}
+
 export async function flushSyncQueue(householdId: string): Promise<{ flushed: number; remaining: number; mode: 'local' | 'supabase'; error?: string }> {
-  if (flushInFlight) return flushInFlight;
-  flushInFlight = doFlushSyncQueue(householdId);
+  if (flushInFlight) {
+    flushQueuedAgain = true;
+    return flushInFlight;
+  }
+  const run = async () => {
+    let totalFlushed = 0;
+    let last = await doFlushSyncQueue(householdId);
+    totalFlushed += last.flushed;
+    while (flushQueuedAgain && !last.error && last.mode === 'supabase') {
+      flushQueuedAgain = false;
+      last = await doFlushSyncQueue(householdId);
+      totalFlushed += last.flushed;
+    }
+    flushQueuedAgain = false;
+    return { ...last, flushed: totalFlushed };
+  };
+  flushInFlight = run();
   try {
     return await flushInFlight;
   } finally {
@@ -182,7 +296,7 @@ function isIncomingStale(existing: unknown, incomingUpdatedAt?: string): boolean
   if (!existingUpdatedAt) return false;
   const exMs = Date.parse(existingUpdatedAt);
   const inMs = Date.parse(incomingUpdatedAt);
-  return Number.isFinite(exMs) && Number.isFinite(inMs) && exMs > inMs;
+  return Number.isFinite(exMs) && Number.isFinite(inMs) && exMs >= inMs;
 }
 
 interface RemoteSyncRow {
@@ -290,6 +404,35 @@ export async function pullFromSupabase(householdId: string, sinceUtc?: string): 
     setLastPullCursor(householdId, maxUpdatedAt);
   }
   return applied;
+}
+
+export async function pullRecordById(
+  householdId: string,
+  tableName: 'sleeps' | 'feeds',
+  recordId: string
+): Promise<'applied' | 'deleted' | 'missing' | 'offline'> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline';
+  const client = await getSupabaseClient();
+  if (!client) return 'offline';
+  const { data: sess } = await client.auth.getSession();
+  if (!sess.session) return 'offline';
+
+  const { data, error } = await client
+    .from('sync_records')
+    .select('*')
+    .eq('household_id', householdId)
+    .eq('id', `${tableName}:${recordId}`)
+    .maybeSingle();
+  if (error) return 'offline';
+  if (!data) return 'missing';
+  if (data.deleted) return 'deleted';
+
+  const table = db.tables.find((t) => t.name === tableName);
+  if (!table || !data.payload) return 'missing';
+  await db.transaction('rw', [table, db.syncQueue], async () => {
+    await applyRemoteRowInTx(table, data as RemoteSyncRow, async () => false);
+  });
+  return 'applied';
 }
 
 export async function enqueueAllLocalForSync(): Promise<void> {

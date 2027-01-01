@@ -22,14 +22,15 @@ self.addEventListener('push', (event) => {
   }
 
   const targetTag = payload.tag || 'lc-push';
+  const safeTitle = payload.title || 'LittleCharlie';
 
   const iconUrl = new URL('icons/icon-192.png', self.registration.scope).href;
   const badgeUrl = new URL('icons/badge-96.png', self.registration.scope).href;
 
   const options = {
-    body: payload.body,
+    body: payload.body || '',
     tag: targetTag,
-    renotify: false,
+    renotify: true,
     icon: iconUrl,
     badge: badgeUrl,
     data: { url: payload.url || './' }
@@ -38,7 +39,22 @@ self.addEventListener('push', (event) => {
   const task = pushQueue.then(async () => {
     const existing = await self.registration.getNotifications({ tag: targetTag });
     for (const n of existing) n.close();
-    await self.registration.showNotification(payload.title, options);
+    if (payload.action === 'timer_start') {
+      const oppositeTag =
+        targetTag === 'lc-active-sleep'
+          ? 'lc-active-feed'
+          : targetTag === 'lc-active-feed'
+            ? 'lc-active-sleep'
+            : null;
+      if (oppositeTag) {
+        const opp = await self.registration.getNotifications({ tag: oppositeTag });
+        for (const n of opp) n.close();
+      }
+    }
+    if (payload.action === 'timer_end' && payload.silent) {
+      return;
+    }
+    await self.registration.showNotification(safeTitle, options);
   });
   pushQueue = task.catch(() => {});
   event.waitUntil(task);

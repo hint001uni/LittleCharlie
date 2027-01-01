@@ -5,12 +5,15 @@ import {
   enqueueAllLocalForSync,
   flushSyncQueue,
   getCloudAuthState,
+  getSupabaseConfigForNative,
   isCloudConfigured,
   markLocalWrite,
   pullFromSupabase,
+  pullRecordById,
   signInWithFamilyPassphrase,
   signOutFamily,
   subscribeToHouseholdRealtime,
+  syncNativeRefreshedSession,
   wipeHouseholdCloud
 } from '@/db/sync';
 import { formatDurationMinutes, formatLocalTime, getChildAgeInfo, getLocalDateKey } from '@/domain/time';
@@ -20,6 +23,7 @@ import { getNursingSideSeconds, inferSleepKindByTime } from '@/domain/timers';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import {
   clearActiveTimerNotification,
+  configureNativeWidgetSync,
   isIgnoringBatteryOptimizations,
   notifyNursingStarted,
   notifySleepStarted,
@@ -32,10 +36,12 @@ import {
   cancelPushReminder,
   DEFAULT_PUSH_PREFS,
   getPushStatus,
+  getStoredFcmEndpoint,
   schedulePushReminder,
   sendPartnerTimerPush,
   subscribeToWebPush,
-  syncNativeFcmTokenIfChanged
+  syncNativeFcmTokenIfChanged,
+  syncWebPushSubscriptionIfGranted
 } from '@/sync/push';
 import type {
   AppSettings,
@@ -163,6 +169,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [nativeQueueReady, setNativeQueueReady] = useState(!Capacitor.isNativePlatform());
   const [initialCloudPullDone, setInitialCloudPullDone] = useState(false);
+  const initialCloudPullSucceededRef = useRef(false);
   const timerActionLockRef = useRef(false);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [childrenList, setChildrenList] = useState<ChildProfile[]>([]);
@@ -300,10 +307,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const syncNow = async () => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      await syncNativeRefreshedSession();
       const res = await flushSyncQueue(settings.householdId);
       setPendingSyncCount(res.remaining);
       const pulled = await pullFromSupabase(settings.householdId);
       if (res.mode === 'supabase') {
+        if (!res.error) initialCloudPullSucceededRef.current = true;
         setCloudAuth((prev) => ({ ...prev, lastSyncUtc: new Date().toISOString() }));
       }
       if (pulled > 0 || res.flushed > 0) {
@@ -350,7 +359,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (activeSleep) {
       if (Capacitor.isNativePlatform()) {
-        notifySleepStarted('', activeSleep.startUtc);
+        notifySleepStarted('', activeSleep.startUtc, activeSleep.id, activeSleep.pausedTotalSeconds ?? 0);
       }
     } else {
       void clearActiveTimerNotification('lc-active-sleep');
@@ -358,7 +367,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (activeNursing?.activeSide) {
       if (Capacitor.isNativePlatform()) {
-        notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc);
+        notifyNursingStarted('', activeNursing.activeSide, activeNursing.startUtc, activeNursing.id, {
+          leftSeconds: activeNursing.leftSeconds ?? 0,
+          rightSeconds: activeNursing.rightSeconds ?? 0,
+          activeSideStartedMs: activeNursing.activeSideStartedUtc
+            ? Date.parse(activeNursing.activeSideStartedUtc)
+            : Date.parse(activeNursing.startUtc)
+        });
       }
     } else {
       void clearActiveTimerNotification('lc-active-feed');
@@ -468,9 +483,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [updateSettings]);
 
   // --- Sleep lifecycle ---
-  const startSleep = useCallback(async (kind?: 'nap' | 'night', startUtc?: string) => {
+  const startSleep = useCallback(async (
+    kind?: 'nap' | 'night',
+    startUtc?: string,
+    options?: { forcedId?: string; skipPartnerPush?: boolean }
+  ) => {
     if (!activeChild || timerActionLockRef.current) return undefined;
     timerActionLockRef.current = true;
+    let createdRecord: SleepLog | undefined;
+    let closedNursingId: string | undefined;
+    let closedNursingEndIso: string | undefined;
     try {
     const existing =
       (await db.sleeps.toArray()).find((s) => !s.endUtc && s.childId === activeChild.id) ??
@@ -503,10 +525,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setFeeds((prev) => prev.map((f) => (f.id === activeNursing.id ? closedFeed : f)));
       await bumpSync('feeds', activeNursing.id, 'upsert', closedFeed);
       await clearActiveTimerNotification('lc-active-feed');
+      closedNursingId = activeNursing.id;
+      closedNursingEndIso = endIso;
     }
 
     const record: SleepLog = {
-      id: uid('sl'),
+      id: options?.forcedId || uid('sl'),
       childId: activeChild.id,
       startUtc: start,
       kind: kind ?? inferSleepKindByTime(start),
@@ -516,25 +540,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.put(record);
     setSleeps((prev) => [...prev, record]);
     await bumpSync('sleeps', record.id, 'upsert', record);
+    void cancelPushReminder(`nap-${activeChild.id}`, settings.householdId);
     if (activeNursing) {
       showToast('Nursing saved · Sleep started');
     }
     if (!Capacitor.isNativePlatform()) {
-      notifySleepStarted('', record.startUtc);
+      notifySleepStarted('', record.startUtc, record.id, 0);
     }
-    if (cloudAuth.signedIn) {
-      const started = formatLocalTime(record.startUtc);
-      void sendPartnerTimerPush({
-        householdId: settings.householdId,
-        id: `sleep-start-${record.id}`,
-        title: `Sleeping · since ${started}`,
-        body: 'Tap to open timer'
-      });
-    }
-    return record;
+    createdRecord = record;
     } finally {
       timerActionLockRef.current = false;
     }
+    if (createdRecord && cloudAuth.signedIn && !options?.skipPartnerPush) {
+      if (closedNursingId && closedNursingEndIso) {
+        await sendPartnerTimerPush({
+          householdId: settings.householdId,
+          id: `feed-end-switch-${closedNursingId}`,
+          title: 'Nursing ended',
+          body: `Ended at ${formatLocalTime(closedNursingEndIso)}`,
+          recordId: closedNursingId,
+          silent: true
+        });
+      }
+      const started = formatLocalTime(createdRecord.startUtc);
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `sleep-start-${createdRecord.id}`,
+        title: `Sleeping · since ${started}`,
+        body: 'Tap to open timer',
+        startMs: Date.parse(createdRecord.startUtc),
+        recordId: createdRecord.id
+      });
+    }
+    return createdRecord;
   }, [activeChild, sleeps, feeds, bumpSync, cloudAuth.signedIn, settings.householdId, showToast]);
 
   const pauseSleep = useCallback(async (id: string) => {
@@ -545,7 +583,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.put(updated);
     setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
     await bumpSync('sleeps', id, 'upsert', updated);
-  }, [sleeps, bumpSync]);
+    if (cloudAuth.signedIn) {
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `sleep-end-pause-${id}-${Date.now()}`,
+        title: 'Sleep paused',
+        body: `Paused at ${formatLocalTime(now)}`,
+        recordId: id,
+        silent: true
+      });
+    }
+  }, [sleeps, bumpSync, cloudAuth.signedIn, settings.householdId]);
 
   const resumeSleep = useCallback(async (id: string, atUtc?: string) => {
     const existing = (await db.sleeps.get(id)) ?? sleeps.find((s) => s.id === id);
@@ -562,7 +610,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.put(updated);
     setSleeps((prev) => prev.map((s) => (s.id === id ? updated : s)));
     await bumpSync('sleeps', id, 'upsert', updated);
-  }, [sleeps, bumpSync]);
+    if (cloudAuth.signedIn) {
+      const effectiveStartMs = Date.parse(updated.startUtc) + (updated.pausedTotalSeconds ?? 0) * 1000;
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `sleep-start-resume-${id}-${nowMs}`,
+        title: `Sleeping · since ${formatLocalTime(updated.startUtc)}`,
+        body: 'Tap to open timer',
+        startMs: Number.isFinite(effectiveStartMs) ? effectiveStartMs : Date.parse(updated.startUtc),
+        recordId: id
+      });
+    }
+  }, [sleeps, bumpSync, cloudAuth.signedIn, settings.householdId]);
 
   const discardSleep = useCallback(async (id: string) => {
     const existing = sleeps.find((s) => s.id === id) ?? (await db.sleeps.get(id));
@@ -570,7 +629,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSleeps((prev) => prev.filter((s) => s.id !== id));
     await db.sleeps.delete(id);
     await bumpSync('sleeps', id, 'delete');
-    if (activeChild) void cancelPushReminder(`nap-${activeChild.id}`);
+    if (activeChild) void cancelPushReminder(`nap-${activeChild.id}`, settings.householdId);
+    if (cloudAuth.signedIn && existing && !existing.endUtc) {
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `sleep-end-reset-${id}`,
+        title: 'Sleep reset',
+        body: 'Sleep timer cleared',
+        recordId: id,
+        silent: true
+      });
+    }
     showToast('Sleep timer reset', existing ? async () => {
       if (!existing.endUtc) {
         const conflict = (await db.sleeps.toArray()).find((s) => !s.endUtc && s.id !== id && s.childId === existing.childId);
@@ -583,9 +652,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSleeps((prev) => (prev.some((s) => s.id === id) ? prev : [...prev, existing]));
       await bumpSync('sleeps', id, 'upsert', existing);
     } : undefined);
-  }, [activeChild, sleeps, bumpSync, showToast]);
+  }, [activeChild, sleeps, bumpSync, showToast, cloudAuth.signedIn, settings.householdId]);
 
-  const saveSleep = useCallback(async (id: string, patch?: Partial<Pick<SleepLog, 'startUtc' | 'endUtc' | 'kind' | 'notes'>>) => {
+  const saveSleep = useCallback(async (
+    id: string,
+    patch?: Partial<Pick<SleepLog, 'startUtc' | 'endUtc' | 'kind' | 'notes'>>,
+    options?: { skipPartnerPush?: boolean }
+  ) => {
     const existing = (await db.sleeps.get(id)) ?? sleeps.find((s) => s.id === id);
     if (!existing) return;
     const now = new Date().toISOString();
@@ -607,17 +680,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? sleeps.map((s) => (s.id === id ? updated : s))
       : [...sleeps, updated];
     await bumpSync('sleeps', id, 'upsert', updated);
-    if (cloudAuth.signedIn && !existing.endUtc) {
+    if (cloudAuth.signedIn && !existing.endUtc && !options?.skipPartnerPush) {
       const totalMins = Math.max(
         1,
         Math.round((Date.parse(finalEnd) - Date.parse(updated.startUtc)) / 60000 - (updated.pausedTotalSeconds || 0) / 60)
       );
       const durLabel = formatDurationMinutes(totalMins);
-      void sendPartnerTimerPush({
+      await sendPartnerTimerPush({
         householdId: settings.householdId,
         id: `sleep-end-${id}`,
         title: `Sleep ended (${durLabel})`,
-        body: `Ended at ${formatLocalTime(finalEnd)}`
+        body: `Ended at ${formatLocalTime(finalEnd)}`,
+        recordId: id
       });
     }
     if (activeChild) {
@@ -701,18 +775,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.sleeps.delete(id);
     setSleeps((prev) => prev.filter((s) => s.id !== id));
     await bumpSync('sleeps', id, 'delete');
-    void cancelPushReminder(`nap-${existing.childId}`);
+    void cancelPushReminder(`nap-${existing.childId}`, settings.householdId);
+    if (cloudAuth.signedIn && !existing.endUtc) {
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `sleep-end-del-${id}`,
+        title: 'Sleep deleted',
+        body: 'Sleep timer cleared',
+        recordId: id,
+        silent: true
+      });
+    }
     showToast('Sleep deleted', async () => {
       await db.sleeps.put(existing);
       setSleeps((prev) => [...prev, existing]);
       await bumpSync('sleeps', id, 'upsert', existing);
     });
-  }, [sleeps, bumpSync, showToast]);
+  }, [sleeps, bumpSync, showToast, cloudAuth.signedIn, settings.householdId]);
 
   // --- Feeding lifecycle (Dual L/R Nursing + Bottle) ---
-  const toggleNursingSide = useCallback(async (side: 'L' | 'R', atUtc?: string) => {
+  const toggleNursingSide = useCallback(async (
+    side: 'L' | 'R',
+    atUtc?: string,
+    options?: { forcedId?: string; skipPartnerPush?: boolean }
+  ) => {
     if (!activeChild || timerActionLockRef.current) return undefined;
     timerActionLockRef.current = true;
+    let createdFeed: FeedLog | undefined;
+    let closedSleepId: string | undefined;
+    let closedSleepEndIso: string | undefined;
     try {
     const now = atUtc ?? new Date().toISOString();
     const nowMs = Date.parse(now);
@@ -742,10 +833,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSleeps((prev) => prev.map((s) => (s.id === activeSleep.id ? closedSleep : s)));
         await bumpSync('sleeps', activeSleep.id, 'upsert', closedSleep);
         await clearActiveTimerNotification('lc-active-sleep');
+        closedSleepId = activeSleep.id;
+        closedSleepEndIso = endIso;
       }
 
       const record: FeedLog = {
-        id: uid('fd'),
+        id: options?.forcedId || uid('fd'),
         childId: activeChild.id,
         startUtc: now,
         mode: 'breast',
@@ -764,45 +857,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         showToast('Sleep saved · Nursing started');
       }
       if (!Capacitor.isNativePlatform()) {
-        notifyNursingStarted('', side, record.startUtc);
+        notifyNursingStarted('', side, record.startUtc, record.id);
       }
-      if (cloudAuth.signedIn) {
-        const started = formatLocalTime(record.startUtc);
-        void sendPartnerTimerPush({
-          householdId: settings.householdId,
-          id: `feed-start-${record.id}`,
-          title: `Nursing (${side}) · since ${started}`,
-          body: 'Tap to open timer'
-        });
-      }
-      return record;
+      createdFeed = record;
+    } else {
+      const nextLeft = getNursingSideSeconds(active, 'L', nowMs);
+      const nextRight = getNursingSideSeconds(active, 'R', nowMs);
+
+      // Tapping the currently active side pauses it; tapping the other side switches straight to it
+      const isPausing = active.activeSide === side;
+      const updated: FeedLog = {
+        ...active,
+        leftSeconds: nextLeft,
+        rightSeconds: nextRight,
+        activeSide: isPausing ? null : side,
+        activeSideStartedUtc: isPausing ? undefined : now,
+        lastSide: side,
+        side: nextLeft > 0 && nextRight > 0 ? 'both' : side,
+        updatedAt: now
+      };
+      await db.feeds.put(updated);
+      setFeeds((prev) => prev.map((f) => (f.id === active.id ? updated : f)));
+      await bumpSync('feeds', active.id, 'upsert', updated);
+      return updated;
     }
-
-    const nextLeft = getNursingSideSeconds(active, 'L', nowMs);
-    const nextRight = getNursingSideSeconds(active, 'R', nowMs);
-
-    // Tapping the currently active side pauses it; tapping the other side switches straight to it
-    const isPausing = active.activeSide === side;
-    const updated: FeedLog = {
-      ...active,
-      leftSeconds: nextLeft,
-      rightSeconds: nextRight,
-      activeSide: isPausing ? null : side,
-      activeSideStartedUtc: isPausing ? undefined : now,
-      lastSide: side,
-      side: nextLeft > 0 && nextRight > 0 ? 'both' : side,
-      updatedAt: now
-    };
-    await db.feeds.put(updated);
-    setFeeds((prev) => prev.map((f) => (f.id === active.id ? updated : f)));
-    await bumpSync('feeds', active.id, 'upsert', updated);
-    return updated;
     } finally {
       timerActionLockRef.current = false;
     }
+    if (createdFeed && cloudAuth.signedIn && !options?.skipPartnerPush) {
+      if (closedSleepId && closedSleepEndIso) {
+        await sendPartnerTimerPush({
+          householdId: settings.householdId,
+          id: `sleep-end-switch-${closedSleepId}`,
+          title: 'Sleep ended',
+          body: `Ended at ${formatLocalTime(closedSleepEndIso)}`,
+          recordId: closedSleepId,
+          silent: true
+        });
+      }
+      const started = formatLocalTime(createdFeed.startUtc);
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `feed-start-${createdFeed.id}`,
+        title: `Nursing (${side}) · since ${started}`,
+        body: 'Tap to open timer',
+        startMs: Date.parse(createdFeed.startUtc),
+        recordId: createdFeed.id
+      });
+    }
+    return createdFeed;
   }, [activeChild, sleeps, feeds, settings.householdId, cloudAuth.signedIn, bumpSync, showToast]);
 
-  const saveNursingFeed = useCallback(async (id: string, patch?: Partial<Pick<FeedLog, 'startUtc' | 'endUtc' | 'notes'>>) => {
+  const saveNursingFeed = useCallback(async (
+    id: string,
+    patch?: Partial<Pick<FeedLog, 'startUtc' | 'endUtc' | 'notes'>>,
+    options?: { skipPartnerPush?: boolean }
+  ) => {
     const existing = (await db.feeds.get(id)) ?? feeds.find((f) => f.id === id);
     if (!existing) return;
     const now = new Date().toISOString();
@@ -826,14 +936,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setFeeds((prev) => (prev.some((f) => f.id === id) ? prev.map((f) => (f.id === id ? updated : f)) : [...prev, updated]));
     await db.feeds.put(updated);
     await bumpSync('feeds', id, 'upsert', updated);
-    if (cloudAuth.signedIn && !existing.endUtc) {
+    if (cloudAuth.signedIn && !existing.endUtc && !options?.skipPartnerPush) {
       const totalMins = Math.max(1, Math.round((finalLeft + finalRight) / 60));
       const durLabel = formatDurationMinutes(totalMins);
-      void sendPartnerTimerPush({
+      await sendPartnerTimerPush({
         householdId: settings.householdId,
         id: `feed-end-${id}`,
         title: `Nursing ended (${durLabel})`,
-        body: `Ended at ${formatLocalTime(updated.endUtc ?? now)}`
+        body: `Ended at ${formatLocalTime(updated.endUtc ?? now)}`,
+        recordId: id
       });
     }
     showToast('Nursing saved', async () => {
@@ -858,6 +969,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setFeeds((prev) => prev.filter((f) => f.id !== id));
     await db.feeds.delete(id);
     await bumpSync('feeds', id, 'delete');
+    if (cloudAuth.signedIn && existing && !existing.endUtc && existing.mode === 'breast') {
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `feed-end-reset-${id}`,
+        title: 'Nursing reset',
+        body: 'Nursing timer cleared',
+        recordId: id,
+        silent: true
+      });
+    }
     showToast('Feeding timer reset', existing ? async () => {
       if (!existing.endUtc) {
         const conflict = (await db.feeds.toArray()).find(
@@ -872,11 +993,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setFeeds((prev) => (prev.some((f) => f.id === id) ? prev : [...prev, existing]));
       await bumpSync('feeds', id, 'upsert', existing);
     } : undefined);
-  }, [feeds, bumpSync, showToast]);
+  }, [feeds, bumpSync, showToast, cloudAuth.signedIn, settings.householdId]);
 
-  // Auto-prompt & keep native Android FCM token in sync with Supabase (handles rotation & re-registration)
+  // Keep native Android background widget sync configuration up to date whenever signed in
   useEffect(() => {
-    if (!cloudAuth.signedIn || !Capacitor.isNativePlatform()) return;
+    if (!cloudAuth.signedIn || !Capacitor.isNativePlatform() || !activeChild?.id) return;
+    const cfg = getSupabaseConfigForNative();
+    if (!cfg) return;
+    configureNativeWidgetSync({
+      ...cfg,
+      householdId: settings.householdId,
+      activeChildId: activeChild.id,
+      fcmEndpoint: getStoredFcmEndpoint()
+    });
+  }, [cloudAuth.signedIn, settings.householdId, activeChild?.id]);
+
+  // Keep push subscriptions in sync with Supabase on both Android (FCM) and iOS/Web PWA (when permission granted)
+  useEffect(() => {
+    if (!cloudAuth.signedIn) return;
     let optedOut = false;
     try {
       optedOut = localStorage.getItem('lc_push_opt_out') === '1';
@@ -886,18 +1020,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (optedOut) return;
     let cancelled = false;
     void (async () => {
-      const status = await getPushStatus();
-      if (cancelled) return;
       const params = {
         householdId: settings.householdId,
         prefs: settings.pushPrefs ?? DEFAULT_PUSH_PREFS,
         quietStart: settings.alertRules.quietHoursStart || DEFAULT_SETTINGS.alertRules.quietHoursStart,
         quietEnd: settings.alertRules.quietHoursEnd || DEFAULT_SETTINGS.alertRules.quietHoursEnd
       };
-      if (!status.subscribed) {
-        await subscribeToWebPush(params);
+      if (Capacitor.isNativePlatform()) {
+        const status = await getPushStatus();
+        if (cancelled) return;
+        if (!status.subscribed) {
+          await subscribeToWebPush(params);
+        } else {
+          await syncNativeFcmTokenIfChanged(params);
+        }
+        const cfg = getSupabaseConfigForNative();
+        if (!cancelled && cfg && activeChild?.id) {
+          configureNativeWidgetSync({
+            ...cfg,
+            householdId: settings.householdId,
+            activeChildId: activeChild.id,
+            fcmEndpoint: getStoredFcmEndpoint()
+          });
+        }
       } else {
-        await syncNativeFcmTokenIfChanged(params);
+        // On iOS/Web PWA: if Notification permission was already granted (e.g. via Home banner),
+        // automatically ensure a Web Push subscription exists in Supabase so partner notifications arrive.
+        await syncWebPushSubscriptionIfGranted(params);
       }
     })();
     return () => {
@@ -908,7 +1057,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settings.householdId,
     settings.pushPrefs,
     settings.alertRules.quietHoursStart,
-    settings.alertRules.quietHoursEnd
+    settings.alertRules.quietHoursEnd,
+    activeChild?.id
   ]);
 
   // One-time prompt on native Android to allow Unrestricted battery (keeps silent widget sync & FCM instant)
@@ -940,24 +1090,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Keep handler in a ref so we subscribe ONCE after ready, and read latest DB state sequentially
   // so multi-tap queued actions (e.g. start_sleep then stop_sleep while closed) replay accurately.
   const nativeActionHandlerRef = useRef<(ev: NativeTimerActionEvent) => Promise<void>>(async () => {});
-  nativeActionHandlerRef.current = async ({ action, timestampMs }: NativeTimerActionEvent) => {
+  nativeActionHandlerRef.current = async ({ action, timestampMs, recordId, cloudSynced }: NativeTimerActionEvent) => {
     const tsIso = timestampMs && Number.isFinite(timestampMs) ? new Date(timestampMs).toISOString() : undefined;
     const allSleeps = await db.sleeps.toArray();
     const allFeeds = await db.feeds.toArray();
     const activeSleep = allSleeps.find((s) => !s.endUtc);
     const activeNursing = allFeeds.find((f) => !f.endUtc && f.mode === 'breast');
+    const syncedAndPulled = Boolean(cloudSynced && initialCloudPullSucceededRef.current);
 
     if (action === 'start_sleep') {
-      if (!activeSleep) await startSleep(undefined, tsIso);
-      else if (activeSleep.pausedAtUtc) await resumeSleep(activeSleep.id, tsIso);
+      if (recordId && allSleeps.some((s) => s.id === recordId)) return;
+      if (cloudSynced && recordId && cloudAuth.signedIn) {
+        const fetched = await pullRecordById(settings.householdId, 'sleeps', recordId);
+        if (fetched === 'applied') {
+          await reloadAll();
+          return;
+        }
+        if (fetched === 'deleted') return;
+      }
+      if (!activeSleep) {
+        await startSleep(undefined, tsIso, { forcedId: recordId, skipPartnerPush: Boolean(cloudSynced) });
+      } else if (activeSleep.pausedAtUtc) {
+        await resumeSleep(activeSleep.id, tsIso);
+      }
     } else if (action === 'stop_sleep') {
-      if (activeSleep) await saveSleep(activeSleep.id, tsIso ? { endUtc: tsIso } : undefined);
+      const targetSleep = (recordId ? allSleeps.find((s) => s.id === recordId) : undefined) ?? activeSleep;
+      if (targetSleep && !targetSleep.endUtc) {
+        await saveSleep(targetSleep.id, tsIso ? { endUtc: tsIso } : undefined, { skipPartnerPush: Boolean(cloudSynced) });
+      }
     } else if (action === 'start_feed') {
-      if (!activeNursing) await toggleNursingSide('L', tsIso);
-      else if (!activeNursing.activeSide) await toggleNursingSide(activeNursing.lastSide ?? 'L', tsIso);
+      if (recordId && allFeeds.some((f) => f.id === recordId)) return;
+      if (cloudSynced && recordId && cloudAuth.signedIn) {
+        const fetched = await pullRecordById(settings.householdId, 'feeds', recordId);
+        if (fetched === 'applied') {
+          await reloadAll();
+          return;
+        }
+        if (fetched === 'deleted') return;
+      }
+      if (!activeNursing) {
+        await toggleNursingSide('L', tsIso, { forcedId: recordId, skipPartnerPush: Boolean(cloudSynced) });
+      } else if (!activeNursing.activeSide) {
+        await toggleNursingSide(activeNursing.lastSide ?? 'L', tsIso, { skipPartnerPush: Boolean(cloudSynced) });
+      }
     } else if (action === 'stop_feed') {
-      if (activeNursing) await saveNursingFeed(activeNursing.id, tsIso ? { endUtc: tsIso } : undefined);
+      const targetFeed = (recordId ? allFeeds.find((f) => f.id === recordId) : undefined) ?? activeNursing;
+      if (targetFeed && !targetFeed.endUtc) {
+        await saveNursingFeed(targetFeed.id, tsIso ? { endUtc: tsIso } : undefined, { skipPartnerPush: Boolean(cloudSynced) });
+      }
     } else if (action === 'switch_feed') {
+      if (syncedAndPulled && recordId && allFeeds.some((f) => f.id === recordId)) return;
       if (activeNursing) {
         const nextSide = activeNursing.activeSide === 'L' ? 'R' : 'L';
         await toggleNursingSide(nextSide, tsIso);
@@ -1014,12 +1196,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await db.feeds.delete(id);
     setFeeds((prev) => prev.filter((f) => f.id !== id));
     await bumpSync('feeds', id, 'delete');
+    if (cloudAuth.signedIn && !existing.endUtc && existing.mode === 'breast') {
+      await sendPartnerTimerPush({
+        householdId: settings.householdId,
+        id: `feed-end-del-${id}`,
+        title: 'Nursing deleted',
+        body: 'Nursing timer cleared',
+        recordId: id,
+        silent: true
+      });
+    }
     showToast('Feed deleted', async () => {
       await db.feeds.put(existing);
       setFeeds((prev) => [...prev, existing]);
       await bumpSync('feeds', id, 'upsert', existing);
     });
-  }, [feeds, bumpSync, showToast]);
+  }, [feeds, bumpSync, showToast, cloudAuth.signedIn, settings.householdId]);
 
   // --- Nappy / Potty ---
   const addNappy = useCallback(async (nappy: Omit<NappyLog, 'id' | 'childId' | 'timestampUtc' | 'updatedAt'>, timestampUtc?: string) => {

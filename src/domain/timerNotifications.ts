@@ -2,9 +2,31 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { formatLocalTime } from './time';
 
 interface TimerNotificationPluginApi {
-  showTimer(options: { tag: string; title: string; body: string; startMs: number }): Promise<void>;
+  showTimer(options: {
+    tag: string;
+    title: string;
+    body: string;
+    startMs: number;
+    recordId?: string;
+    leftSeconds?: number;
+    rightSeconds?: number;
+    activeSideStartedMs?: number;
+    pausedTotalSeconds?: number;
+  }): Promise<void>;
   clearTimer(options: { tag: string }): Promise<void>;
   updateWidgetSummary(options: { summary: string; lastSleep?: string; lastFeed?: string }): Promise<void>;
+  configureWidgetSync(options: {
+    supabaseUrl: string;
+    supabaseAnonKey: string;
+    householdId: string;
+    activeChildId: string;
+    authStorageKey: string;
+    fcmEndpoint?: string;
+  }): Promise<void>;
+  clearWidgetSync(): Promise<void>;
+  getAuthStorageItem(options: { key: string }): Promise<{ value?: string | null }>;
+  setAuthStorageItem(options: { key: string; value: string }): Promise<void>;
+  removeAuthStorageItem(options: { key: string }): Promise<void>;
   isIgnoringBatteryOptimizations(): Promise<{ ignoring: boolean }>;
   requestIgnoreBatteryOptimizations(): Promise<void>;
   peekPendingActions(): Promise<{ actions?: QueuedNativeAction[] }>;
@@ -20,12 +42,61 @@ export type NativeTimerAction = 'start_sleep' | 'stop_sleep' | 'start_feed' | 's
 export interface NativeTimerActionEvent {
   action: NativeTimerAction;
   timestampMs?: number;
+  recordId?: string;
+  cloudSynced?: boolean;
 }
 
 export interface QueuedNativeAction {
   id?: string;
   action: string;
   timestampMs?: number;
+  recordId?: string;
+  cloudSynced?: boolean;
+}
+
+export function configureNativeWidgetSync(options: {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  householdId: string;
+  activeChildId: string;
+  authStorageKey: string;
+  fcmEndpoint?: string;
+}): void {
+  if (!Capacitor.isNativePlatform()) return;
+  void NativeTimerNotification.configureWidgetSync(options).catch(() => {});
+}
+
+export function clearNativeWidgetSync(): void {
+  if (!Capacitor.isNativePlatform()) return;
+  void NativeTimerNotification.clearWidgetSync().catch(() => {});
+}
+
+export async function getNativeAuthStorageItem(key: string): Promise<string | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    const res = await NativeTimerNotification.getAuthStorageItem({ key });
+    return typeof res?.value === 'string' ? res.value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setNativeAuthStorageItem(key: string, value: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await NativeTimerNotification.setAuthStorageItem({ key, value });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function removeNativeAuthStorageItem(key: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await NativeTimerNotification.removeAuthStorageItem({ key });
+  } catch {
+    // Ignore
+  }
 }
 
 export function updateNativeWidgetSummary(summary: string, lastSleep?: string, lastFeed?: string): void {
@@ -75,7 +146,9 @@ export function createPendingActionDrainer(deps: {
           try {
             await deps.onAction({
               action: item.action as NativeTimerAction,
-              timestampMs: typeof item.timestampMs === 'number' ? item.timestampMs : undefined
+              timestampMs: typeof item.timestampMs === 'number' ? item.timestampMs : undefined,
+              recordId: typeof item.recordId === 'string' && item.recordId.length > 0 ? item.recordId : undefined,
+              cloudSynced: Boolean(item.cloudSynced)
             });
             if (id) {
               await deps.ack([id]);
@@ -179,8 +252,22 @@ export function showActiveTimerNotification(params: {
   title: string;
   body: string;
   timestampMs?: number;
+  recordId?: string;
+  leftSeconds?: number;
+  rightSeconds?: number;
+  activeSideStartedMs?: number;
+  pausedTotalSeconds?: number;
 }): Promise<void> {
-  const key = `${params.title}|${params.body}`;
+  const key = [
+    params.title,
+    params.body,
+    params.recordId ?? '',
+    params.timestampMs ?? '',
+    params.leftSeconds ?? '',
+    params.rightSeconds ?? '',
+    params.activeSideStartedMs ?? '',
+    params.pausedTotalSeconds ?? ''
+  ].join('|');
   if (lastShownByTag[params.tag] === key) return Promise.resolve();
   lastShownByTag[params.tag] = key;
 
@@ -191,7 +278,14 @@ export function showActiveTimerNotification(params: {
           tag: params.tag,
           title: params.title,
           body: params.body,
-          startMs: params.timestampMs && Number.isFinite(params.timestampMs) ? params.timestampMs : Date.now()
+          startMs: params.timestampMs && Number.isFinite(params.timestampMs) ? params.timestampMs : Date.now(),
+          ...(params.recordId ? { recordId: params.recordId } : {}),
+          ...(typeof params.leftSeconds === 'number' ? { leftSeconds: params.leftSeconds } : {}),
+          ...(typeof params.rightSeconds === 'number' ? { rightSeconds: params.rightSeconds } : {}),
+          ...(typeof params.activeSideStartedMs === 'number' && Number.isFinite(params.activeSideStartedMs)
+            ? { activeSideStartedMs: params.activeSideStartedMs }
+            : {}),
+          ...(typeof params.pausedTotalSeconds === 'number' ? { pausedTotalSeconds: params.pausedTotalSeconds } : {})
         });
       } catch {
         // Ignore native notification errors
@@ -249,22 +343,39 @@ export function clearActiveTimerNotification(tag: TimerTag): Promise<void> {
   });
 }
 
-export function notifySleepStarted(_childName: string, startUtc: string) {
+export function notifySleepStarted(
+  _childName: string,
+  startUtc: string,
+  recordId?: string,
+  pausedTotalSeconds?: number
+) {
   const started = formatLocalTime(startUtc);
   void showActiveTimerNotification({
     tag: 'lc-active-sleep',
     title: `Sleeping · since ${started}`,
     body: 'Tap to open timer',
-    timestampMs: Date.parse(startUtc)
+    timestampMs: Date.parse(startUtc),
+    recordId,
+    pausedTotalSeconds
   });
 }
 
-export function notifyNursingStarted(_childName: string, side: 'L' | 'R', startUtc: string) {
+export function notifyNursingStarted(
+  _childName: string,
+  side: 'L' | 'R',
+  startUtc: string,
+  recordId?: string,
+  sideCounters?: { leftSeconds?: number; rightSeconds?: number; activeSideStartedMs?: number }
+) {
   const started = formatLocalTime(startUtc);
   void showActiveTimerNotification({
     tag: 'lc-active-feed',
     title: `Nursing (${side}) · since ${started}`,
     body: 'Tap to open timer',
-    timestampMs: Date.parse(startUtc)
+    timestampMs: Date.parse(startUtc),
+    recordId,
+    leftSeconds: sideCounters?.leftSeconds,
+    rightSeconds: sideCounters?.rightSeconds,
+    activeSideStartedMs: sideCounters?.activeSideStartedMs
   });
 }
