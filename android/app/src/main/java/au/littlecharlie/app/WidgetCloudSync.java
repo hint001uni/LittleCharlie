@@ -656,11 +656,11 @@ public final class WidgetCloudSync {
         }
     }
 
-    private static String trimTrailingSlash(String s) {
+    static String trimTrailingSlash(String s) {
         return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
-    private static String toUtcIso(long ms) {
+    static String toUtcIso(long ms) {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
         sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
         return sdf.format(new Date(ms));
@@ -671,14 +671,14 @@ public final class WidgetCloudSync {
         return sdf.format(new Date(ms)).toLowerCase(Locale.getDefault());
     }
 
-    private static String inferSleepKind(long ms) {
+    static String inferSleepKind(long ms) {
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(ms);
         double hour = cal.get(Calendar.HOUR_OF_DAY) + (cal.get(Calendar.MINUTE) / 60.0);
         return (hour >= 18.5 || hour < 6.0) ? "night" : "nap";
     }
 
-    private static String formatDurationMinutes(int totalMins) {
+    static String formatDurationMinutes(int totalMins) {
         if (totalMins < 60) return totalMins + "m";
         int h = totalMins / 60;
         int m = totalMins % 60;

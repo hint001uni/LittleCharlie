@@ -98,6 +98,7 @@ jobs:
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
+          ./gradlew testDebugUnitTest
           ./gradlew assembleRelease
           cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/LittleCharlie.apk
 

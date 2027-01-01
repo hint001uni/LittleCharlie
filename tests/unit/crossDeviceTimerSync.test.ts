@@ -140,4 +140,123 @@ describe('Cross-device timer sync & push regression guards', () => {
     expect(pushSw).toContain("payload.action === 'timer_end' && payload.silent");
     expect(pushSw).toContain("payload.action === 'timer_start'");
   });
+
+  it('cancelPushReminder scopes delete by household_id when provided', async () => {
+    const eqCalls: Array<[string, string]> = [];
+    const chain = {
+      eq: vi.fn((col: string, val: string) => {
+        eqCalls.push([col, val]);
+        return chain;
+      })
+    };
+
+    vi.doMock('@/db/sync', () => ({
+      getSupabaseClient: vi.fn(async () => ({
+        auth: {
+          getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok' } } }))
+        },
+        from: vi.fn(() => ({
+          delete: vi.fn(() => chain)
+        }))
+      }))
+    }));
+
+    const { cancelPushReminder } = await import('@/sync/push');
+    await cancelPushReminder('nap-child-primary', 'hh-family-1');
+
+    expect(eqCalls).toEqual([
+      ['id', 'nap-child-primary'],
+      ['household_id', 'hh-family-1']
+    ]);
+  });
+
+  it('syncWebPushSubscriptionIfGranted auto-registers granted iOS/Web PWA subscriptions without prompting', async () => {
+    vi.stubEnv('VITE_VAPID_PUBLIC_KEY', 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U');
+
+    const upsertedSubs: Array<Record<string, unknown>> = [];
+    const fakeSub = {
+      endpoint: 'https://web.push.apple.com/Q12345',
+      toJSON: () => ({ keys: { p256dh: 'p256-key', auth: 'auth-key' } })
+    };
+    const subscribeMock = vi.fn(async () => fakeSub);
+
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    vi.stubGlobal('PushManager', function PushManager() {});
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        ready: Promise.resolve({
+          pushManager: {
+            getSubscription: vi.fn(async () => null),
+            subscribe: subscribeMock
+          }
+        })
+      }
+    });
+
+    vi.doMock('@/db/sync', () => ({
+      getSupabaseClient: vi.fn(async () => ({
+        auth: {
+          getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok' } } }))
+        },
+        from: vi.fn(() => ({
+          upsert: vi.fn(async (row: Record<string, unknown>) => {
+            upsertedSubs.push(row);
+            return { error: null };
+          })
+        }))
+      }))
+    }));
+
+    const { syncWebPushSubscriptionIfGranted, DEFAULT_PUSH_PREFS } = await import('@/sync/push');
+    const ok = await syncWebPushSubscriptionIfGranted({
+      householdId: 'hh-1',
+      prefs: DEFAULT_PUSH_PREFS,
+      quietStart: '22:00',
+      quietEnd: '07:00'
+    });
+
+    expect(ok).toBe(true);
+    expect(subscribeMock).toHaveBeenCalledTimes(1);
+    expect(upsertedSubs).toHaveLength(1);
+    expect(upsertedSubs[0]).toMatchObject({
+      endpoint: 'https://web.push.apple.com/Q12345',
+      household_id: 'hh-1',
+      p256dh: 'p256-key',
+      auth: 'auth-key'
+    });
+
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('replays an offline widget start -> switch -> stop sequence strictly in order without losing recordIds', async () => {
+    const t0 = Date.parse('2027-01-01T13:00:00.000Z');
+    const t1 = t0 + 60_000;
+    const t2 = t0 + 300_000;
+    let queue: QueuedNativeAction[] = [
+      { id: 'q1', action: 'start_feed', timestampMs: t0, recordId: 'fd-offline-1', cloudSynced: false },
+      { id: 'q2', action: 'switch_feed', timestampMs: t1, recordId: 'fd-offline-1', cloudSynced: false },
+      { id: 'q3', action: 'stop_feed', timestampMs: t2, recordId: 'fd-offline-1', cloudSynced: false }
+    ];
+    const trace: string[] = [];
+
+    const drainer = createPendingActionDrainer({
+      peek: async () => [...queue],
+      ack: async (ids) => {
+        queue = queue.filter((item) => !ids.includes(item.id ?? ''));
+      },
+      onAction: async (ev) => {
+        trace.push(`${ev.action}:${ev.recordId}:${ev.timestampMs}:${ev.cloudSynced}`);
+      }
+    });
+
+    await drainer.drain();
+    expect(trace).toEqual([
+      `start_feed:fd-offline-1:${t0}:false`,
+      `switch_feed:fd-offline-1:${t1}:false`,
+      `stop_feed:fd-offline-1:${t2}:false`
+    ]);
+    expect(queue).toEqual([]);
+  });
 });
