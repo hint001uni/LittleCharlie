@@ -279,13 +279,16 @@ Deno.serve(async (req) => {
       recordId?: string;
       silent?: boolean;
       urgent?: boolean;
+      leftSeconds?: number;
+      rightSeconds?: number;
+      activeSideStartedMs?: number;
     }
-  ): Promise<boolean> {
+  ): Promise<{ ok: boolean; channel: 'fcm' | 'webpush'; status?: number; error?: string }> {
     if (sub.endpoint.startsWith('fcm:')) {
-      if (!firebaseSa) return false;
+      if (!firebaseSa) return { ok: false, channel: 'fcm', error: 'Firebase not configured' };
       try {
         const accessToken = await ensureFcmToken();
-        if (!accessToken) return false;
+        if (!accessToken) return { ok: false, channel: 'fcm', error: 'FCM token error' };
         const token = sub.endpoint.slice(4);
         const result = await sendFcmDataMessage({
           sa: firebaseSa,
@@ -298,20 +301,32 @@ Deno.serve(async (req) => {
             action: payload.action ?? 'alert',
             ...(payload.startMs ? { startMs: payload.startMs } : {}),
             ...(payload.recordId ? { recordId: payload.recordId } : {}),
-            ...(payload.silent ? { silent: 'true' } : {})
+            ...(payload.silent ? { silent: 'true' } : {}),
+            ...(typeof payload.leftSeconds === 'number' ? { leftSeconds: String(payload.leftSeconds) } : {}),
+            ...(typeof payload.rightSeconds === 'number' ? { rightSeconds: String(payload.rightSeconds) } : {}),
+            ...(typeof payload.activeSideStartedMs === 'number' && Number.isFinite(payload.activeSideStartedMs)
+              ? { activeSideStartedMs: String(Math.round(payload.activeSideStartedMs)) }
+              : {})
           }
         });
         if (result.unregistered) {
           await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
         }
-        return result.ok;
-      } catch {
-        return false;
+        return { ok: result.ok, channel: 'fcm', ...(result.unregistered ? { status: 404, error: 'UNREGISTERED' } : {}) };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'FCM send error';
+        console.error('[send-push] fcm failed:', msg);
+        return { ok: false, channel: 'fcm', error: msg };
       }
     }
 
+    // Never send silent pushes to Web Push / Apple APNs: iOS Safari revokes subscriptions after 3 silent pushes
+    if (payload.silent) {
+      return { ok: true, channel: 'webpush' };
+    }
+
     if (!isAllowedWebPushEndpoint(sub.endpoint)) {
-      return false;
+      return { ok: false, channel: 'webpush', error: 'Disallowed endpoint host' };
     }
 
     try {
@@ -321,21 +336,29 @@ Deno.serve(async (req) => {
           title: payload.title,
           body: payload.body,
           tag: payload.tag,
-          action: payload.action ?? 'alert',
-          ...(payload.silent ? { silent: true } : {})
+          action: payload.action ?? 'alert'
         }),
         {
           TTL: 3600,
           urgency: payload.urgent ? 'high' : 'normal'
         }
       );
-      return true;
+      return { ok: true, channel: 'webpush' };
     } catch (err: unknown) {
-      const status = (err as { statusCode?: number })?.statusCode;
+      const e = err as { statusCode?: number; body?: string; message?: string };
+      const status = e?.statusCode;
+      const errDetail = (e?.body || e?.message || 'WebPush error').slice(0, 120);
+      let host = 'unknown';
+      try {
+        host = new URL(sub.endpoint).hostname;
+      } catch {
+        // Ignore
+      }
+      console.error('[send-push] webpush failed:', { host, status, errDetail });
       if (status === 404 || status === 410) {
         await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
       }
-      return false;
+      return { ok: false, channel: 'webpush', status, error: errDetail };
     }
   }
 
@@ -347,6 +370,9 @@ Deno.serve(async (req) => {
     startMs?: number;
     recordId?: string;
     silent?: boolean;
+    leftSeconds?: number;
+    rightSeconds?: number;
+    activeSideStartedMs?: number;
   } = {};
   try {
     body = await req.json();
@@ -361,18 +387,22 @@ Deno.serve(async (req) => {
       .select('*')
       .eq('household_id', body.householdId);
 
+    const subList = (subs ?? []) as PushSubRow[];
     let sent = 0;
-    for (const sub of (subs ?? []) as PushSubRow[]) {
-      const ok = await dispatchToSub(sub, {
+    const details: Array<{ channel: string; ok: boolean; status?: number; error?: string }> = [];
+    for (const sub of subList) {
+      const res = await dispatchToSub(sub, {
         title: 'LittleCharlie Test Push',
         body: 'Background notifications are working on this phone.',
         tag: 'lc-test-push',
-        action: 'alert'
+        action: 'alert',
+        urgent: true
       });
-      if (ok) sent++;
+      details.push(res);
+      if (res.ok) sent++;
     }
 
-    return new Response(JSON.stringify({ ok: true, sent }), {
+    return new Response(JSON.stringify({ ok: true, sent, total: subList.length, details }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
@@ -452,7 +482,7 @@ Deno.serve(async (req) => {
         ((isTargeted && Boolean(body.silent)) || /^(sleep|feed)-end-(pause|reset|del|switch)-/.test(idStr));
       const matchedRecordId =
         (isTargeted && typeof body.recordId === 'string' && body.recordId) ||
-        idStr.match(/^(?:sleep|feed)-(?:start|end)-(?:pause-|reset-|del-|switch-|resume-)?(.+)$/)?.[1] ||
+        idStr.match(/^(?:sleep|feed)-(?:start|end)-(?:pause-|reset-|del-|switch-|side-|resume-)?(.+)$/)?.[1] ||
         undefined;
       const bodyStartMs = isTargeted && typeof body.startMs === 'number' && Number.isFinite(body.startMs) ? body.startMs : NaN;
       const startMs =
@@ -466,7 +496,7 @@ Deno.serve(async (req) => {
             )
           : undefined;
       attempted++;
-      const ok = await dispatchToSub(sub, {
+      const res = await dispatchToSub(sub, {
         title: rem.title,
         body: rem.body,
         tag,
@@ -474,9 +504,12 @@ Deno.serve(async (req) => {
         startMs,
         recordId: matchedRecordId,
         silent,
-        urgent: rem.urgent
+        urgent: rem.urgent,
+        ...(isTargeted && typeof body.leftSeconds === 'number' ? { leftSeconds: body.leftSeconds } : {}),
+        ...(isTargeted && typeof body.rightSeconds === 'number' ? { rightSeconds: body.rightSeconds } : {}),
+        ...(isTargeted && typeof body.activeSideStartedMs === 'number' ? { activeSideStartedMs: body.activeSideStartedMs } : {})
       });
-      if (ok) {
+      if (res.ok) {
         dispatched++;
         sentForRem++;
       }

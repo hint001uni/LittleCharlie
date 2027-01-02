@@ -445,7 +445,7 @@ export function MoreTab() {
               type="button"
               onClick={async () => {
                 const res = await sendTestPush(settings.householdId);
-                showToast(res.ok ? 'Test push sent! Check your lock screen.' : res.error ?? 'Test push failed');
+                showToast(res.ok ? (res.summary ?? 'Test push sent! Check your lock screen.') : (res.error ?? 'Test push failed'));
               }}
               className="btn-press w-full py-2 rounded-xl surface-subtle font-semibold min-h-[44px]"
               style={{ color: 'var(--sleep)' }}

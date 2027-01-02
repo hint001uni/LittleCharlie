@@ -51,9 +51,7 @@ self.addEventListener('push', (event) => {
         for (const n of opp) n.close();
       }
     }
-    if (payload.action === 'timer_end' && payload.silent) {
-      return;
-    }
+    // Always show a visible notification on Web Push so iOS Safari never revokes the subscription
     await self.registration.showNotification(safeTitle, options);
   });
   pushQueue = task.catch(() => {});

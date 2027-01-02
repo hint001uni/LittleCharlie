@@ -118,6 +118,8 @@ describe('Cross-device timer sync & push regression guards', () => {
     expect(receiver).toContain('"sl-" + UUID.randomUUID()');
 
     expect(messaging).toContain('data.get("recordId")');
+    expect(messaging).toContain('data.get("leftSeconds")');
+    expect(messaging).toContain('data.get("rightSeconds")');
     expect(messaging).toContain('"true".equals(data.get("silent"))');
     expect(messaging).toContain('TimerNotificationPlugin.clearActiveTimerNotification(this, tag)');
 
@@ -135,9 +137,9 @@ describe('Cross-device timer sync & push regression guards', () => {
     expect(sendPush).toContain('recordId: matchedRecordId');
     expect(sendPush).toContain("silent: 'true'");
     expect(sendPush).toContain('pause|reset|del|switch');
+    expect(sendPush).toContain('if (payload.silent)');
 
     expect(pushSw).toContain('renotify: true');
-    expect(pushSw).toContain("payload.action === 'timer_end' && payload.silent");
     expect(pushSw).toContain("payload.action === 'timer_start'");
   });
 

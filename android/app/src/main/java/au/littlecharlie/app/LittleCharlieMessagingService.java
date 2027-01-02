@@ -70,13 +70,18 @@ public class LittleCharlieMessagingService extends FirebaseMessagingService {
                     // Fallback to current time
                 }
             }
+            int leftSec = parseIntOrDefault(data.get("leftSeconds"), -1);
+            int rightSec = parseIntOrDefault(data.get("rightSeconds"), -1);
+            long sideStartedMs = parseLongOrDefault(data.get("activeSideStartedMs"), -1L);
             // Enforce mutually exclusive timers on the lock screen and Home Screen widget
             if (TimerNotificationPlugin.TAG_SLEEP.equals(tag)) {
                 TimerNotificationPlugin.clearActiveTimerNotification(this, TimerNotificationPlugin.TAG_FEED);
             } else if (TimerNotificationPlugin.TAG_FEED.equals(tag)) {
                 TimerNotificationPlugin.clearActiveTimerNotification(this, TimerNotificationPlugin.TAG_SLEEP);
             }
-            TimerNotificationPlugin.showActiveTimerNotification(this, tag, title, body, startMs, recordId);
+            TimerNotificationPlugin.showActiveTimerNotification(
+                this, tag, title, body, startMs, recordId, leftSec, rightSec, sideStartedMs, -1
+            );
             return;
         }
 
@@ -95,6 +100,24 @@ public class LittleCharlieMessagingService extends FirebaseMessagingService {
         }
 
         showAlertNotification(tag, title, body);
+    }
+
+    private static int parseIntOrDefault(String value, int fallback) {
+        if (value == null || value.isEmpty()) return fallback;
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static long parseLongOrDefault(String value, long fallback) {
+        if (value == null || value.isEmpty()) return fallback;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     private void showAlertNotification(String tag, String title, String body) {

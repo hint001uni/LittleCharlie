@@ -132,7 +132,7 @@ describe('public/push-sw.js behavioral notification tests', () => {
     expect(h.shownHistory[1].options.renotify).toBe(true);
   });
 
-  it('silently clears active timer notification on silent timer_end (pause/reset/switch)', async () => {
+  it('always shows a visible notification on every received Web Push so iOS Safari never revokes subscription', async () => {
     const h = loadPushSwHarness();
 
     await h.dispatchPush({
@@ -144,15 +144,14 @@ describe('public/push-sw.js behavioral notification tests', () => {
     expect(h.shownHistory).toHaveLength(1);
 
     await h.dispatchPush({
-      title: 'Sleep paused',
-      body: 'Paused at 12:15 am',
+      title: 'Sleep ended (5m)',
+      body: 'Ended at 12:15 am',
       tag: 'lc-active-sleep',
-      action: 'timer_end',
-      silent: true
+      action: 'timer_end'
     });
 
-    expect(h.activeNotifications.filter((n) => !n.closed)).toHaveLength(0);
-    expect(h.shownHistory).toHaveLength(1);
+    expect(h.activeNotifications.filter((n) => !n.closed)).toHaveLength(1);
+    expect(h.shownHistory).toHaveLength(2);
   });
 
   it('replaces active timer notification with ended alert on non-silent timer_end (Save)', async () => {

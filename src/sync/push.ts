@@ -417,6 +417,9 @@ export async function sendPartnerTimerPush(params: {
   startMs?: number;
   recordId?: string;
   silent?: boolean;
+  leftSeconds?: number;
+  rightSeconds?: number;
+  activeSideStartedMs?: number;
 }): Promise<void> {
   try {
     const client = await getSupabaseClient();
@@ -455,7 +458,12 @@ export async function sendPartnerTimerPush(params: {
         ...(excludeEndpoint ? { excludeEndpoint } : {}),
         ...(typeof params.startMs === 'number' && Number.isFinite(params.startMs) ? { startMs: params.startMs } : {}),
         ...(params.recordId ? { recordId: params.recordId } : {}),
-        ...(params.silent ? { silent: true } : {})
+        ...(params.silent ? { silent: true } : {}),
+        ...(typeof params.leftSeconds === 'number' ? { leftSeconds: params.leftSeconds } : {}),
+        ...(typeof params.rightSeconds === 'number' ? { rightSeconds: params.rightSeconds } : {}),
+        ...(typeof params.activeSideStartedMs === 'number' && Number.isFinite(params.activeSideStartedMs)
+          ? { activeSideStartedMs: params.activeSideStartedMs }
+          : {})
       }
     });
   } catch {
@@ -463,18 +471,41 @@ export async function sendPartnerTimerPush(params: {
   }
 }
 
-export async function sendTestPush(householdId: string): Promise<{ ok: boolean; error?: string }> {
+export async function sendTestPush(
+  householdId: string
+): Promise<{ ok: boolean; sent?: number; total?: number; summary?: string; error?: string }> {
   try {
     const client = await getSupabaseClient();
     if (!client) return { ok: false, error: 'Cloud sync is not configured.' };
     const { data: sessionData } = await client.auth.getSession();
     if (!sessionData.session) return { ok: false, error: 'Sign in with your family passphrase first.' };
 
-    const { error } = await client.functions.invoke('send-push', {
+    const { data, error } = await client.functions.invoke('send-push', {
       body: { mode: 'test', householdId }
     });
     if (error) return { ok: false, error: error.message };
-    return { ok: true };
+    const res = (data ?? {}) as {
+      sent?: number;
+      total?: number;
+      details?: Array<{ channel: string; ok: boolean; status?: number; error?: string }>;
+    };
+    const sent = typeof res.sent === 'number' ? res.sent : 0;
+    const total = typeof res.total === 'number' ? res.total : sent;
+    const failed = (res.details ?? []).filter((d) => !d.ok);
+    if (total === 0) {
+      return { ok: false, sent: 0, total: 0, error: 'No phones registered for push yet. Tap Enable first.' };
+    }
+    if (failed.length > 0) {
+      const reasons = failed.map((f) => `${f.channel}${f.status ? ` ${f.status}` : ''}${f.error ? `: ${f.error}` : ''}`).join('; ');
+      return {
+        ok: sent > 0,
+        sent,
+        total,
+        summary: `Sent to ${sent}/${total} phones (${reasons})`,
+        ...(sent === 0 ? { error: `Push failed (${reasons})` } : {})
+      };
+    }
+    return { ok: true, sent, total, summary: `Test push sent to ${sent}/${total} phone${total === 1 ? '' : 's'}!` };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Test push failed.' };
   }

@@ -802,6 +802,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!activeChild || timerActionLockRef.current) return undefined;
     timerActionLockRef.current = true;
     let createdFeed: FeedLog | undefined;
+    let updatedFeed: FeedLog | undefined;
+    let updatedFeedPaused = false;
+    let updatedFeedNowMs = Date.now();
     let closedSleepId: string | undefined;
     let closedSleepEndIso: string | undefined;
     try {
@@ -879,10 +882,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await db.feeds.put(updated);
       setFeeds((prev) => prev.map((f) => (f.id === active.id ? updated : f)));
       await bumpSync('feeds', active.id, 'upsert', updated);
-      return updated;
+      if (!Capacitor.isNativePlatform()) {
+        if (isPausing) {
+          void clearActiveTimerNotification('lc-active-feed');
+        } else {
+          notifyNursingStarted('', side, updated.startUtc, updated.id);
+        }
+      }
+      updatedFeed = updated;
+      updatedFeedPaused = isPausing;
+      updatedFeedNowMs = nowMs;
     }
     } finally {
       timerActionLockRef.current = false;
+    }
+    if (updatedFeed) {
+      if (cloudAuth.signedIn && !options?.skipPartnerPush) {
+        if (updatedFeedPaused) {
+          await sendPartnerTimerPush({
+            householdId: settings.householdId,
+            id: `feed-end-pause-${updatedFeed.id}-${updatedFeedNowMs}`,
+            title: 'Nursing paused',
+            body: `Paused at ${formatLocalTime(updatedFeed.updatedAt)}`,
+            recordId: updatedFeed.id,
+            silent: true
+          });
+        } else if (updatedFeed.activeSide) {
+          const totalElapsedMs = ((updatedFeed.leftSeconds ?? 0) + (updatedFeed.rightSeconds ?? 0)) * 1000;
+          const effectiveStartMs = updatedFeedNowMs - totalElapsedMs;
+          await sendPartnerTimerPush({
+            householdId: settings.householdId,
+            id: `feed-start-side-${updatedFeed.id}-${updatedFeedNowMs}`,
+            title: `Nursing (${updatedFeed.activeSide}) · since ${formatLocalTime(updatedFeed.startUtc)}`,
+            body: 'Tap to open timer',
+            startMs: Number.isFinite(effectiveStartMs) ? effectiveStartMs : Date.parse(updatedFeed.startUtc),
+            recordId: updatedFeed.id,
+            leftSeconds: updatedFeed.leftSeconds ?? 0,
+            rightSeconds: updatedFeed.rightSeconds ?? 0,
+            activeSideStartedMs: updatedFeedNowMs
+          });
+        }
+      }
+      return updatedFeed;
     }
     if (createdFeed && cloudAuth.signedIn && !options?.skipPartnerPush) {
       if (closedSleepId && closedSleepEndIso) {

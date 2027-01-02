@@ -334,6 +334,16 @@ public final class WidgetCloudSync {
                     p.recordId, childId, toUtcIso(startMs), null, p.leftSec, p.rightSec, side, nowIso, nowIso
                 );
                 syncOk = upsertSyncRecord(supabaseUrl, anonKey, accessToken, householdId, "feeds", p.recordId, feedRec);
+                if (syncOk) {
+                    long effectiveStartMs = p.nowMs - ((long) (p.leftSec + p.rightSec) * 1000L);
+                    sendPartnerPush(
+                        supabaseUrl, anonKey, accessToken, householdId, fcmEndpoint,
+                        "feed-start-side-" + p.recordId + "-" + p.nowMs,
+                        "Nursing (" + side + ") \u00b7 since " + formatLocalTime(startMs),
+                        "Tap to open timer",
+                        effectiveStartMs > 0L ? effectiveStartMs : startMs, p.recordId, false
+                    );
+                }
             } else if ("stop_feed".equals(p.action)) {
                 long startMs = p.startMs > 0L && p.startMs <= p.nowMs ? p.startMs : p.nowMs;
                 JSONObject feedRec = buildFeedRecord(
